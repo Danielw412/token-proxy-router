@@ -290,6 +290,7 @@ func handlePatchSettings(c *gin.Context, p *Pool) {
 	}
 	p.Engine.Configure(normalized, warnings)
 	p.WakeStarter()
+	p.WakeResets()
 	p.Flush()
 	c.JSON(http.StatusOK, settingsBody{Provider: p.provider, Settings: normalized, Warnings: orEmpty(warnings)})
 }

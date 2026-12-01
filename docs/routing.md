@@ -135,6 +135,31 @@ divided by the number of accounts. With 3 accounts a window starts every 100 min
 - Stagger only times the starts it sends. A request still goes to whichever account routing
   picks, and if that account's window is idle, the request starts it.
 
+## Expiring banked resets
+
+A banked reset is a reset you can spend to clear an account's usage limits: a Claude reset
+grant or a Codex manual reset credit. The Quota page lists them and has buttons to spend one.
+Each expires, and an unspent one is lost.
+
+With `auto_use_expiring_resets` on (the default), the router spends a banked reset
+`expiring_reset_lead_minutes` (30) before it expires. Spending late clears the most usage.
+
+- Each account's banked resets are read every 30 minutes through the same endpoints the
+  panel uses, only after a quota read has shown the credential works, and at most 4 per pool
+  at a time. A reset that falls due between reads is read again on time.
+- The soonest-expiring due reset is spent, then the account's cooldown is cleared and its
+  quota read again, as the panel's button does. An account gets at most one automatic reset
+  per lead time, since a second one at once clears nothing.
+- A Claude grant is only spent when Anthropic says it can be: the account is eligible, the
+  grant is not paused, no reset cooldown is running and, for most grants, the account is at
+  its limit. A due grant that cannot be spent is noted once in the routing history and checked
+  again every 5 minutes until it expires.
+- A spend with no clear answer is not retried for an hour, since it may have spent the reset.
+  A refusal waits 15 minutes.
+- Every spend and refusal appears in the pool's routing history with kind `reset`.
+
+The router never spends a reset that is not about to expire. Use the Quota page for that.
+
 ## Where the numbers come from
 
 - **Live.** Every response carries rate-limit data, read as it passes.
@@ -199,6 +224,8 @@ take routing offline.
 | `window_start_effort` | per pool | | Reasoning effort for window starts (`none` to `xhigh`). |
 | `auto_start_windows` | `false` | | Start each account's next window a minute after the last one resets. |
 | `stagger_windows` | `false` | | With auto-start on, space window starts evenly: one every 5 hours divided by the number of accounts. |
+| `auto_use_expiring_resets` | `true` | | Spend a banked reset shortly before it would expire unused. |
+| `expiring_reset_lead_minutes` | `30` | 5–1440 | How long before its expiry a banked reset is spent. |
 
 ## What the upstream server should be set to
 

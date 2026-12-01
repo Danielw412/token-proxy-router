@@ -103,6 +103,12 @@ type Settings struct {
 	// 5 hours divided by the number of accounts, so windows reset in turn
 	// rather than together. It only applies while AutoStartWindows is on.
 	StaggerWindows bool `yaml:"stagger_windows" json:"stagger_windows"`
+	// AutoUseExpiringResets spends a banked reset (a Claude reset grant or a
+	// Codex manual reset credit) shortly before it would expire unused.
+	AutoUseExpiringResets bool `yaml:"auto_use_expiring_resets" json:"auto_use_expiring_resets"`
+	// ExpiringResetLeadMinutes is how long before its expiry a banked reset is
+	// spent. Later spends clear more usage, so keep it short.
+	ExpiringResetLeadMinutes int `yaml:"expiring_reset_lead_minutes" json:"expiring_reset_lead_minutes"`
 	// HistoryLimit bounds the persisted routing history.
 	HistoryLimit int `yaml:"history_limit" json:"history_limit"`
 }
@@ -110,21 +116,30 @@ type Settings struct {
 // DefaultSettings returns conservative, cache-friendly defaults.
 func DefaultSettings() Settings {
 	return Settings{
-		Enabled:                 true,
-		SwitchThresholdPercent:  5,
-		SwitchBack:              true,
-		SwitchBackMarginPercent: 20,
-		MinDwellMinutes:         20,
-		CacheWarmMinutes:        30,
-		Strategy:                StrategyBalanced,
-		ManualFallback:          FallbackAuto,
-		QuotaPollMinutes:        10,
-		StaleAfterMinutes:       30,
-		HistoryLimit:            200,
-		WindowStartModel:        DefaultStarterModel,
-		WindowStartEffort:       DefaultStarterEffort,
+		Enabled:                  true,
+		SwitchThresholdPercent:   5,
+		SwitchBack:               true,
+		SwitchBackMarginPercent:  20,
+		MinDwellMinutes:          20,
+		CacheWarmMinutes:         30,
+		Strategy:                 StrategyBalanced,
+		ManualFallback:           FallbackAuto,
+		QuotaPollMinutes:         10,
+		StaleAfterMinutes:        30,
+		HistoryLimit:             200,
+		WindowStartModel:         DefaultStarterModel,
+		WindowStartEffort:        DefaultStarterEffort,
+		AutoUseExpiringResets:    true,
+		ExpiringResetLeadMinutes: DefaultExpiringResetLeadMinutes,
 	}
 }
+
+// Bounds of expiring_reset_lead_minutes.
+const (
+	DefaultExpiringResetLeadMinutes = 30
+	MinExpiringResetLeadMinutes     = 5
+	MaxExpiringResetLeadMinutes     = 24 * 60
+)
 
 // DefaultSettingsFor returns the defaults for one pool. They differ only in the
 // model used to start a 5-hour window.
@@ -202,6 +217,10 @@ func (s Settings) Normalize(warnings []string) (Settings, []string) {
 	}
 	clampI("stale_after_minutes", &s.StaleAfterMinutes, 1, 24*60)
 	clampI("history_limit", &s.HistoryLimit, 10, 5000)
+	if s.ExpiringResetLeadMinutes == 0 {
+		s.ExpiringResetLeadMinutes = DefaultExpiringResetLeadMinutes
+	}
+	clampI("expiring_reset_lead_minutes", &s.ExpiringResetLeadMinutes, MinExpiringResetLeadMinutes, MaxExpiringResetLeadMinutes)
 
 	s.Strategy = strings.ToLower(strings.TrimSpace(s.Strategy))
 	switch s.Strategy {

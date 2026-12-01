@@ -382,9 +382,12 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
         window_start_effort: 'low',
         auto_start_windows: state?.autoStart ?? false,
         stagger_windows: state?.stagger ?? false,
+        auto_use_expiring_resets: state?.autoResets ?? true,
+        expiring_reset_lead_minutes: state?.resetLead ?? 30,
       },
       history: seeds.length
         ? [
+            { at: iso(now - 40 * 60_000), kind: 'reset', to: seeds[0].id, reason: `${seeds[0].label}: used a banked reset before it expired (expiring ${new Date(now - 10 * 60_000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` },
             { at: iso(now - 3 * HOUR), kind: 'switch', from: seeds[1]?.id ?? '', to: seeds[0].id, reason: 'Below the 15% switch threshold.' },
             { at: iso(now - 20 * HOUR), kind: 'switch', from: seeds[0].id, to: seeds[1]?.id ?? '', reason: 'Hit a 5-hour limit.' },
             { at: iso(now - 2 * DAY), kind: 'start', to: seeds[0].id, reason: 'Server started.' },
@@ -437,6 +440,8 @@ export type RouterMutable = Record<
     slowdown?: number;
     autoStart?: boolean;
     stagger?: boolean;
+    autoResets?: boolean;
+    resetLead?: number;
     threshold?: number;
     strategy?: string;
     fallback?: string;

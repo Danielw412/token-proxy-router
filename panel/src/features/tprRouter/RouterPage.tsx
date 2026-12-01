@@ -526,10 +526,16 @@ function TrafficPanel({
   const provider = pool.provider;
   const [autoResume, setAutoResume] = useState('20');
   const [slowdown, setSlowdown] = useState(String(pool.slowdownSeconds || 30));
+  const savedLead = String(pool.settings.expiring_reset_lead_minutes);
+  const [lead, setLead] = useState(savedLead);
 
   useEffect(() => {
     setSlowdown(String(pool.slowdownSeconds || 30));
   }, [pool.slowdownSeconds, provider]);
+
+  useEffect(() => {
+    setLead(savedLead);
+  }, [savedLead, provider]);
 
   return (
     <Panel title={t('tpr.router.traffic_title')} description={t('tpr.router.traffic_description')}>
@@ -613,6 +619,43 @@ function TrafficPanel({
             {t('tpr.router.slowdown_apply')}
           </Button>
         )}
+      </FieldRow>
+      <FieldRow label={t('tpr.router.banked_resets_label')} hint={t('tpr.router.banked_resets_hint')}>
+        <ToggleSwitch
+          label={t('tpr.router.banked_resets_toggle')}
+          checked={pool.settings.auto_use_expiring_resets}
+          disabled={busy}
+          onChange={(value) =>
+            void act(() => tprApi.routerPatchSettings(provider, { auto_use_expiring_resets: value }))
+          }
+        />
+        <label className={styles.inline}>
+          <input
+            className={`input ${styles.number}`}
+            type="number"
+            min={5}
+            max={1440}
+            value={lead}
+            disabled={!pool.settings.auto_use_expiring_resets}
+            aria-label={t('tpr.router.banked_resets_lead')}
+            onChange={(event) => setLead(event.target.value)}
+          />
+          <span>{t('tpr.router.banked_resets_lead_suffix')}</span>
+        </label>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={busy || !pool.settings.auto_use_expiring_resets || lead === savedLead}
+          onClick={() =>
+            void act(() =>
+              tprApi.routerPatchSettings(provider, {
+                expiring_reset_lead_minutes: Number(lead) || 30,
+              })
+            )
+          }
+        >
+          {t('common.save')}
+        </Button>
       </FieldRow>
     </Panel>
   );

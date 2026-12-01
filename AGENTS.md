@@ -125,6 +125,7 @@ These are inherited from upstream. Follow them in upstream code and in `internal
   - wsrelay session deadlines in `internal/wsrelay/session.go`
   - the management APICall timeout in `internal/api/handlers/management/api_tools.go`
   - read-only quota polls in `internal/tpr/router/host.go`
+  - banked reset reads and claims in `internal/tpr/router/resets_host.go`
   - alert deliveries in `internal/tpr/alerts/deliver.go`
   - release checks and downloads in `internal/tpr/update`
   - hub checks, health probes and diagnostics in `internal/tpr/connect`, `internal/tpr/cli`

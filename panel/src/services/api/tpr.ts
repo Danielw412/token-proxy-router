@@ -244,6 +244,8 @@ export interface RouterSettings {
   manual_fallback: string;
   auto_start_windows: boolean;
   stagger_windows: boolean;
+  auto_use_expiring_resets: boolean;
+  expiring_reset_lead_minutes: number;
 }
 
 export interface RouterPool {
@@ -361,6 +363,11 @@ export const normalizeRouterPool = (raw: unknown): RouterPool => {
       manual_fallback: asString(settings.manual_fallback) || 'auto',
       auto_start_windows: asBool(settings.auto_start_windows),
       stagger_windows: asBool(settings.stagger_windows),
+      auto_use_expiring_resets:
+        settings.auto_use_expiring_resets === undefined
+          ? true
+          : asBool(settings.auto_use_expiring_resets),
+      expiring_reset_lead_minutes: asNumber(settings.expiring_reset_lead_minutes) ?? 30,
     },
     warnings: strings(pool.warnings),
     history: asArray(pool.history)

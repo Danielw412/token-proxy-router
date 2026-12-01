@@ -43,9 +43,11 @@ const (
 // account is one fake credential and how the mock answers for it.
 type account struct {
 	file, token, email string
-	used               float64 // weekly percent used, reported on every response
-	exhausted          bool    // answer with a quota rejection
-	idle               bool    // the usage endpoint reports no running 5-hour window
+	used               float64   // weekly percent used, reported on every response
+	exhausted          bool      // answer with a quota rejection
+	idle               bool      // the usage endpoint reports no running 5-hour window
+	resetExpires       time.Time // a banked reset that expires then, if set
+	resetsUsed         int       // banked resets spent
 }
 
 // mock is the upstream. It knows accounts by the bearer token the proxy sends.
@@ -73,6 +75,43 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(raw, &payload)
 	switch {
+	case r.URL.Path == "/backend-api/wham/rate-limit-reset-credits":
+		w.Header().Set("Content-Type", "application/json")
+		m.mu.Lock()
+		expires := acct.resetExpires
+		m.mu.Unlock()
+		if expires.IsZero() {
+			fmt.Fprint(w, `{"available_count":0,"credits":[]}`)
+			return
+		}
+		fmt.Fprintf(w, `{"available_count":1,"credits":[{"id":"credit_1","reset_type":"codex_rate_limits","status":"available","expires_at":%q}]}`, expires.UTC().Format(time.RFC3339))
+	case r.URL.Path == "/backend-api/wham/rate-limit-reset-credits/consume":
+		m.spendReset(acct)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"code":"reset"}`)
+	case r.URL.Path == "/api/oauth/usage" && r.URL.Query().Get("cedar_ember") == "1":
+		w.Header().Set("Content-Type", "application/json")
+		m.mu.Lock()
+		expires := acct.resetExpires
+		m.mu.Unlock()
+		if expires.IsZero() {
+			fmt.Fprint(w, `{"cedar_ember":{"eligible":true,"at_limit":false,"grants":[]}}`)
+			return
+		}
+		fmt.Fprintf(w, `{"cedar_ember":{"eligible":true,"at_limit":true,"grants":[{"id":"grant_1","resets_total":1,"resets_left":1,"ends_at":%q,"usable_now":true}]}}`, expires.UTC().Format(time.RFC3339))
+	case strings.HasPrefix(r.URL.Path, "/api/organizations/") && strings.HasSuffix(r.URL.Path, "/reset_rate_limits"):
+		var claim struct {
+			Program string `json:"program"`
+			GrantID string `json:"grant_id"`
+		}
+		_ = json.Unmarshal(raw, &claim)
+		w.Header().Set("Content-Type", "application/json")
+		if claim.Program != "cedar_ember" || claim.GrantID != "grant_1" {
+			fmt.Fprint(w, `{"result":"ineligible"}`)
+			return
+		}
+		m.spendReset(acct)
+		fmt.Fprint(w, `{"result":"reset"}`)
 	case r.URL.Path == "/backend-api/wham/usage":
 		m.countPoll(acct)
 		used := m.usedOf(acct)
@@ -96,7 +135,7 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			used/2, time.Now().Add(time.Hour).UTC().Format(time.RFC3339), used, weekly)
 	case r.URL.Path == "/api/oauth/profile":
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"account":{"has_claude_max":true},"organization":{"rate_limit_tier":"default_claude_max_5x"}}`)
+		fmt.Fprint(w, `{"account":{"has_claude_max":true},"organization":{"uuid":"00000000-0000-4000-8000-000000000001","rate_limit_tier":"default_claude_max_5x"}}`)
 	case strings.HasSuffix(r.URL.Path, "/responses"):
 		m.record(acct)
 		m.mu.Lock()
@@ -118,6 +157,21 @@ func (m *mock) record(a *account) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.served = append(m.served, a.file)
+}
+
+func (m *mock) spendReset(a *account) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !a.resetExpires.IsZero() {
+		a.resetsUsed++
+		a.resetExpires = time.Time{}
+	}
+}
+
+func (m *mock) resetsUsed(a *account) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return a.resetsUsed
 }
 
 func (m *mock) countPoll(a *account) {
@@ -265,6 +319,11 @@ func boot(t *testing.T) *server {
 	s.dave = &account{file: "claude-dave@example.com.json", token: "fake-claude-dave", email: "dave@example.com", used: 25}
 	s.erin = &account{file: "claude-erin@example.com.json", token: "fake-claude-erin", email: "erin@example.com", used: 5, idle: true}
 	s.frank = &account{file: "codex-frank@example.com-plus.json", token: "fake-codex-frank", email: "frank@example.com", used: 5, idle: true}
+	// Each pool has one banked reset about to expire, and one far from it.
+	s.frank.resetExpires = time.Now().Add(10 * time.Minute)
+	s.erin.resetExpires = time.Now().Add(10 * time.Minute)
+	s.alice.resetExpires = time.Now().Add(48 * time.Hour)
+	s.carol.resetExpires = time.Now().Add(48 * time.Hour)
 	s.mock = &mock{t: t, byTok: map[string]*account{}, polls: map[string]int{}, models: map[string]string{}}
 	if err := os.MkdirAll(s.authDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -286,7 +345,13 @@ func boot(t *testing.T) *server {
 	router.CodexUsageURL = upstream.URL + "/backend-api/wham/usage"
 	router.ClaudeUsageURL = upstream.URL + "/api/oauth/usage"
 	router.ClaudeProfileURL = upstream.URL + "/api/oauth/profile"
+	oldCredits, oldConsume, oldGrants, oldOrgs := router.CodexResetCreditsURL, router.CodexResetConsumeURL, router.ClaudeResetStatusURL, router.ClaudeOrganizationsURL
+	router.CodexResetCreditsURL = upstream.URL + "/backend-api/wham/rate-limit-reset-credits"
+	router.CodexResetConsumeURL = upstream.URL + "/backend-api/wham/rate-limit-reset-credits/consume"
+	router.ClaudeResetStatusURL = upstream.URL + "/api/oauth/usage?cedar_ember=1&skip_spend=1"
+	router.ClaudeOrganizationsURL = upstream.URL + "/api/organizations"
 	t.Cleanup(func() {
+		router.CodexResetCreditsURL, router.CodexResetConsumeURL, router.ClaudeResetStatusURL, router.ClaudeOrganizationsURL = oldCredits, oldConsume, oldGrants, oldOrgs
 		router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait = oldDelay, oldTick, oldSettle
 		router.CodexUsageURL, router.ClaudeUsageURL, router.ClaudeProfileURL = oldCodex, oldUsage, oldProfile
 	})
@@ -819,6 +884,31 @@ func TestEndToEnd(t *testing.T) {
 			}
 			if !fromHeaders {
 				t.Fatalf("%s: no account's quota came from response headers: %+v", provider, state.Accounts)
+			}
+		}
+	})
+
+	t.Run("expiring banked resets are used", func(t *testing.T) {
+		s.waitFor("both expiring resets to be spent", func() bool {
+			return s.mock.resetsUsed(s.frank) == 1 && s.mock.resetsUsed(s.erin) == 1
+		})
+		if s.mock.resetsUsed(s.alice) != 0 || s.mock.resetsUsed(s.carol) != 0 {
+			t.Fatal("a reset far from its expiry was spent")
+		}
+		for _, provider := range []string{"codex", "claude"} {
+			var state struct {
+				History []struct {
+					Kind   string `json:"kind"`
+					Reason string `json:"reason"`
+				} `json:"history"`
+			}
+			s.mgmtJSON(http.MethodGet, "/router/state?provider="+provider, "", &state)
+			found := false
+			for _, h := range state.History {
+				found = found || (h.Kind == "reset" && strings.Contains(h.Reason, "used a banked reset"))
+			}
+			if !found {
+				t.Fatalf("%s: no banked reset in the history: %+v", provider, state.History)
 			}
 		}
 	})

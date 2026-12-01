@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.0.11
+
+### Added
+
+- **Expiring banked resets are used automatically.** A Claude reset grant or Codex manual
+  reset credit that is about to expire unused is spent 30 minutes before it expires, then the
+  account's cooldown is cleared, as the Quota page's reset button does. Each spend shows in
+  the pool's routing history. It is on by default; turn it off, or change the lead time, under
+  *Expiring banked resets* on the Routing page (`auto_use_expiring_resets`,
+  `expiring_reset_lead_minutes`). Claude grants that need the account to be at its limit are
+  only spent if it is. See `docs/routing.md`.
+
+### Changed
+
+- Based on CLIProxyAPI v8.1.8 (was v8.1.0). Upstream's changes include atomic auth file
+  writes, steadier config reloads after an editor replaces `config.yaml`, waiting for token
+  refreshes to save before shutdown, and fixes for Codex, Gemini and Antigravity requests.
+
 ## v1.0.10
 
 ### Fixed

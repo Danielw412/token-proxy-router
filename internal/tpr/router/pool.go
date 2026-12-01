@@ -27,7 +27,7 @@ var (
 )
 
 // Pool is one provider's engine with its background work: roster refresh, quota
-// polling, window starts, persistence and holding requests.
+// polling, window starts, banked resets, persistence and holding requests.
 type Pool struct {
 	Engine *engine.Engine
 
@@ -46,6 +46,7 @@ type Pool struct {
 	done      chan struct{}
 	pollNow   chan struct{}
 	startWake chan struct{}
+	resetWake chan struct{}
 	lastErr   string
 	held      *holder
 }
@@ -61,6 +62,7 @@ func newPool(provider string, host Host, observe func(provider, id string), cloc
 		persist:   true,
 		pollNow:   make(chan struct{}, 1),
 		startWake: make(chan struct{}, 1),
+		resetWake: make(chan struct{}, 1),
 		held:      newHolder(),
 	}
 	if st, ok, err := engine.LoadState(engineStatePath(provider)); err != nil {
@@ -98,12 +100,14 @@ func (p *Pool) start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	p.cancel = cancel
 	p.done = make(chan struct{})
-	loopDone, starterDone := make(chan struct{}), make(chan struct{})
+	loopDone, starterDone, resetDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	go p.loop(ctx, loopDone)
 	go p.starterLoop(ctx, starterDone)
+	go p.resetLoop(ctx, resetDone)
 	go func(done chan struct{}) {
 		<-loopDone
 		<-starterDone
+		<-resetDone
 		close(done)
 	}(p.done)
 }

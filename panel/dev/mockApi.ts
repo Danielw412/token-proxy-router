@@ -254,6 +254,10 @@ const handleTpr = async (
       const body = parseJson(await readBody(req));
       if (typeof body.auto_start_windows === 'boolean') pool().autoStart = body.auto_start_windows;
       if (typeof body.stagger_windows === 'boolean') pool().stagger = body.stagger_windows;
+      if (typeof body.auto_use_expiring_resets === 'boolean')
+        pool().autoResets = body.auto_use_expiring_resets;
+      if (typeof body.expiring_reset_lead_minutes === 'number')
+        pool().resetLead = body.expiring_reset_lead_minutes;
       if (typeof body.switch_threshold_percent === 'number') pool().threshold = body.switch_threshold_percent;
       if (typeof body.strategy === 'string') pool().strategy = body.strategy;
       if (typeof body.manual_fallback === 'string') pool().fallback = body.manual_fallback;
