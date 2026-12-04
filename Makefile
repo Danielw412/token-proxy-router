@@ -17,7 +17,7 @@ LDFLAGS := -s -w \
 	-X '$(MODULE)/internal/tpr/update.PanelVersion=$(PANEL)'
 
 # Packages upstream owns that carry a TPR hook.
-TOUCHED := ./cmd/server ./internal/api/... ./internal/managementasset
+TOUCHED := ./cmd/server ./internal/api/... ./internal/managementasset ./sdk/api/handlers/openai
 
 PLATFORMS := linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.12
+
+### Fixed
+
+- **Codex no longer lists Claude models.** Since `tpr connect` pointed Codex's picker at the
+  hub, the hub sent it every model it serves, Claude's included. The catalog Codex loads now
+  leaves out models that only Claude accounts serve.
+
 ## v1.0.11
 
 ### Added

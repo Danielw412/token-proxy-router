@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/backup"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/catalog"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/connect"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/home"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/migrate"
@@ -202,6 +203,9 @@ type commandFunc func(c *context_, args []string) error
 var commands map[string]commandFunc
 
 func init() {
+	// Only the tpr binary links this package, so upstream's tests still see
+	// Claude models in Codex's catalog while a running hub leaves them out.
+	catalog.HideClaudeFromCodex = true
 	commands = map[string]commandFunc{
 		"install":     cmdInstall,
 		"uninstall":   cmdUninstall,

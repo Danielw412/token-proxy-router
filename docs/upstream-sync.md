@@ -86,6 +86,8 @@ lacks. Once upstream lists a model, upstream's entry wins, and the addition can 
 | `internal/registry/model_updater.go` | One import. `loadModelsFromBytes` passes the embedded catalog through `tprcatalog.WithModels`. |
 | `internal/registry/catalog_sources.go` | One import. `publishCatalogBytes` passes each refreshed catalog through `tprcatalog.WithModels`. |
 | `internal/registry/codex_client_models.go` | One import. `loadCodexClientModelsFromBytes` passes every Codex client catalog through `tprcatalog.WithCodexClientModels`. |
+| `sdk/api/handlers/openai/codex_client_models.go` | One import. `codexClientModelsResponse` passes the models through `tprcatalog.CodexPickerModels`, which leaves out models only Claude accounts serve while `tprcatalog.HideClaudeFromCodex` is on. It is off by default, so upstream's tests that expect Claude in Codex's catalog still pass; `internal/tpr/cli` turns it on in the `tpr` binary. |
+| `sdk/api/handlers/openai/tpr_codex_picker_test.go` | New file. Checks the hook with the switch on. |
 
 After a merge, check that these three functions are still the only places that store a
 catalog. `TestRefreshedUpstreamCatalogKeepsBundledModels` fails if the refresh path stops
