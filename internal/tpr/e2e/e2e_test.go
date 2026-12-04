@@ -596,6 +596,9 @@ func TestEndToEnd(t *testing.T) {
 				t.Errorf("%s is not listed for Codex 0.169.0", slug)
 			}
 		}
+		if _, found := listed[modelA]; found {
+			t.Errorf("%s is a Claude model but Codex's picker lists it", modelA)
+		}
 	})
 
 	t.Run("a session stays on its account", func(t *testing.T) {
