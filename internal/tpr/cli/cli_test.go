@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/catalog"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/home"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/service"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/setup"
@@ -613,5 +614,11 @@ func TestParseAnywhere(t *testing.T) {
 	}
 	if !*verbose || strings.Join(got, ",") != "file,other" {
 		t.Fatalf("verbose=%v got=%v", *verbose, got)
+	}
+}
+
+func TestTPRHidesClaudeFromCodexPicker(t *testing.T) {
+	if !catalog.HideClaudeFromCodex {
+		t.Fatal("the tpr binary must keep the Claude pool out of Codex's model picker")
 	}
 }

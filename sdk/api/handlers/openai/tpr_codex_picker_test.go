@@ -1,30 +1,18 @@
 package openai
 
 import (
-	"os"
 	"testing"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	tprcatalog "github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/catalog"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
-// shippedHideClaudeFromCodex records the value TPR ships, before TestMain changes it.
-var shippedHideClaudeFromCodex = tprHideClaudeFromCodex
-
-// TestMain lets upstream's tests keep checking the Claude entries in Codex's catalog.
-func TestMain(m *testing.M) {
-	tprHideClaudeFromCodex = false
-	os.Exit(m.Run())
-}
-
 func TestTPRCodexPickerLeavesOutClaudeModels(t *testing.T) {
-	if !shippedHideClaudeFromCodex {
-		t.Fatal("TPR must ship with the Claude pool hidden from Codex's picker")
-	}
-	tprHideClaudeFromCodex = true
-	defer func() { tprHideClaudeFromCodex = false }()
+	tprcatalog.HideClaudeFromCodex = true
+	defer func() { tprcatalog.HideClaudeFromCodex = false }()
 
 	modelRegistry := registry.GetGlobalRegistry()
 	modelRegistry.RegisterClient("tpr-picker-claude", "claude", []*registry.ModelInfo{{ID: "tpr-picker-claude-model"}})

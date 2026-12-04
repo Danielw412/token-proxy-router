@@ -27,6 +27,7 @@ import (
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	tprbackend "github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/backend"
+	tprcatalog "github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/catalog"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/home"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/router"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy"
@@ -385,6 +386,8 @@ upstream:
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The tpr binary turns this on in internal/tpr/cli, which the test does not link.
+	tprcatalog.HideClaudeFromCodex = true
 	service, err := cliproxy.NewBuilder().WithConfig(cfg).WithConfigPath(cfgPath).Build()
 	if err != nil {
 		t.Fatal(err)
