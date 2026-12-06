@@ -54,12 +54,13 @@ After a merge, run `make check`, and add any new upstream file you touched to th
 | `cmd/server/main_exit_test.go` | `TestMissingConfigExitsWithFailure` is skipped: a missing config starts first-run setup in TPR. |
 | `internal/managementasset/updater.go` | The `tprPanelEmbedded` constant. `StartAutoUpdater` returns early, and `EnsureLatestManagementHTML` only reports whether an override file exists, so there is no runtime download and no hosted fallback. Upstream's code stays below these checks, so merges stay clean. |
 | `internal/api/server_management.go` | One import. `serveManagementControlPanel` calls `webui.Serve` first. `MANAGEMENT_STATIC_PATH` still selects a local file, which never gets overwritten. |
-| `internal/api/server_routes.go` | `GET /` redirects to the panel instead of answering JSON. `tpr doctor` recognises an old CLIProxyAPI by upstream's JSON, so keep the two different. |
+| `internal/api/server_routes.go` | `GET /` redirects to the panel instead of answering JSON (`tpr doctor` recognises an old CLIProxyAPI by upstream's JSON, so keep the two different), and `HEAD /api/hello` answers 200 for Claude Code's connectivity probe. |
+| `internal/api/tpr_hello_probe_test.go` | New file. Checks `HEAD /api/hello`. |
 | `internal/api/server_management_v8.go` | Two imports. `tpr.Mount` attaches feature routes, and `GET /v8/management/tpr-public/session` is unauthenticated by design. |
 | `internal/api/handlers/management/handler.go` | In `Middleware`, `h.tprIdentityAllowed` skips the key check only when every identity check passes. |
 | `internal/api/handlers/management/tpr_identity.go` | New file with that one method. |
 | `internal/api/handlers/management/config_basic.go` | `latest-version` looks at this repository's releases. |
-| `internal/api/response_compression.go` | In `decide`, `text/event-stream` responses go out uncompressed while `tprCompressEventStreams` is false. Other responses are still compressed. |
+| `internal/api/response_compression.go` | In `decide`, `text/event-stream` responses go out uncompressed while `tprCompressEventStreams` is false. Other responses are still compressed, and `responseCompressionMiddleware` sets `tpr_response_compression` on the Gin context so cached handlers can serve pre-compressed bytes directly. |
 | `internal/api/tpr_stream_compression.go`, `tpr_stream_compression_test.go` | New files. The switch, with the reason, and a `TestMain` that turns it on so upstream's compression tests keep covering compressed streams. If upstream adds its own `TestMain` to `internal/api`, the build fails: move the one line into theirs. |
 | `internal/tui/i18n.go` | The TUI status bar says "Token Proxy Router". |
 | `go.mod` | `github.com/pelletier/go-toml/v2` is now a direct dependency, for merging Codex's config. |
@@ -87,6 +88,8 @@ lacks. Once upstream lists a model, upstream's entry wins, and the addition can 
 | `internal/registry/catalog_sources.go` | One import. `publishCatalogBytes` passes each refreshed catalog through `tprcatalog.WithModels`. |
 | `internal/registry/codex_client_models.go` | One import. `loadCodexClientModelsFromBytes` passes every Codex client catalog through `tprcatalog.WithCodexClientModels`. |
 | `sdk/api/handlers/openai/codex_client_models.go` | One import. `codexClientModelsResponse` passes the models through `tprcatalog.CodexPickerModels`, which leaves out models only Claude accounts serve while `tprcatalog.HideClaudeFromCodex` is on. It is off by default, so upstream's tests that expect Claude in Codex's catalog still pass; `internal/tpr/cli` turns it on in the `tpr` binary. |
+| `sdk/api/handlers/openai/openai_handlers.go` | Three lines in `OpenAIModels` call `h.writeCachedCodexClientModels` for `?client_version=` requests before falling back to upstream's uncached path. |
+| `sdk/api/handlers/openai/tpr_codex_cache.go` | New file. Serves cached compact and pre-compressed Codex catalogs from `internal/tpr/catalog` when no plugin interceptor or model-detail lookup applies. |
 | `sdk/api/handlers/openai/tpr_codex_picker_test.go` | New file. Checks the hook with the switch on. |
 
 After a merge, check that these three functions are still the only places that store a
@@ -104,6 +107,9 @@ Every hook is marked `// TPR:`, and `internal/tpr/router/README.md` explains how
 | `sdk/cliproxy/auth/tpr_hooks.go`, `tpr_hooks_test.go` | New files. `Manager.SetSchedulerFront` keeps the router in front of the plugin scheduler. |
 | `sdk/cliproxy/auth/conductor.go` | One `schedulerFront` field on `Manager`. |
 | `sdk/cliproxy/auth/conductor_selection.go` | One line in `SetPluginScheduler` chains through the front. |
+| `internal/logging/requestmeta.go` | Stores attempt `(provider, authID)` on `responseHeadersHolder` and notifies TPR's early response-header observer in `SetResponseHeaders` and `MergeResponseHeaders`. |
+| `internal/logging/tpr_header_observer.go`, `tpr_header_observer_test.go` | New files. Early quota header observer callback for TTFT routing updates. |
+| `internal/runtime/executor/helps/usage_helpers.go` | One call in `NewUsageReporter` tags the attempt context with `(provider, auth.ID)` via `internallogging.SetResponseHeadersAuth`. |
 | `AGENTS.md` | Lists the router's quota polls and alert deliveries among the allowed timeouts. |
 | `go.mod`, `go.sum` | `go.etcd.io/bbolt` is a direct dependency. Upstream lists it as indirect since v8.0.61, for its key-value store, so a merge can conflict on that line: keep it direct, at the newer version. |
 

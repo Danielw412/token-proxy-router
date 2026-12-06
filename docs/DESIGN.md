@@ -252,7 +252,7 @@ through `GET /quota/pools` as the polls finish, at most 3 per pool every 15 seco
 
 - `GET /alerts` / `PUT /alerts`: `{"enabled":true,"pool_empty_within_hours":6,"account_below_percent":10,"notify_on_reset":false,"channels":[{"type":"ntfy|discord|slack|webhook","url":"...","name":"..."}]}`. Channel URLs are secrets: `GET` masks them to `https://host/…`. A `PUT` that sends a masked URL back keeps the stored one. A threshold of 0 turns that alert off. Both also return `active`, the same list as below.
 - `POST /alerts/test`: sends a test to each channel, `{"results":[{"name":"","ok":true,"error":""}]}`.
-- `GET /alerts/events?limit=50`: `{"events":[{"at","kind","provider","account","message"}],"active":[{"key","kind","provider","account","message","since"}]}`. `kind` is `pool_empty_soon|account_low|quota_reset|cleared|delivery_failed`. The panel shows `active` as a banner.
+- `GET /alerts/events?limit=50`: `{"events":[{"at","kind","provider","account","message"}],"active":[{"key","kind","provider","account","message","since"}]}`. `kind` is `pool_empty_soon|account_low|account_auth_error|quota_reset|cleared|delivery_failed`. The panel shows `active` as a banner.
 
 One condition notifies once until it clears. `account_below_percent` watches the weekly
 window. Delivery is not retried; a failure goes to the events log. Email addresses are

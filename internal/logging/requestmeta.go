@@ -30,8 +30,10 @@ type responseStatusHolder struct {
 }
 
 type responseHeadersHolder struct {
-	mu      sync.RWMutex
-	headers http.Header
+	mu       sync.RWMutex
+	headers  http.Header
+	provider string // TPR: attempt metadata for early quota header observation
+	authID   string // TPR: attempt metadata for early quota header observation
 }
 
 func WithEndpoint(ctx context.Context, endpoint string) context.Context {
@@ -121,8 +123,10 @@ func SetResponseHeaders(ctx context.Context, headers http.Header) {
 		return
 	}
 	holder.mu.Lock()
-	defer holder.mu.Unlock()
 	holder.headers = cloneHTTPHeader(headers)
+	provider, authID := holder.provider, holder.authID
+	holder.mu.Unlock()
+	notifyTPRResponseHeaders(provider, authID, headers) // TPR: observe quota headers at TTFT
 }
 
 // MergeResponseHeaders adds headers observed after the initial HTTP response,
@@ -136,7 +140,6 @@ func MergeResponseHeaders(ctx context.Context, headers http.Header) {
 		return
 	}
 	holder.mu.Lock()
-	defer holder.mu.Unlock()
 	if holder.headers == nil {
 		holder.headers = make(http.Header, len(headers))
 	}
@@ -147,6 +150,9 @@ func MergeResponseHeaders(ctx context.Context, headers http.Header) {
 		}
 		holder.headers[canonicalKey] = append([]string(nil), values...)
 	}
+	provider, authID := holder.provider, holder.authID
+	holder.mu.Unlock()
+	notifyTPRResponseHeaders(provider, authID, headers) // TPR: observe websocket quota events immediately
 }
 
 func GetResponseStatus(ctx context.Context) int {

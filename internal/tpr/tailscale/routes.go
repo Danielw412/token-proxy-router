@@ -13,16 +13,41 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/setup"
+	"golang.org/x/sync/singleflight"
 )
 
-const dnsCacheTTL = 30 * time.Second
+const (
+	dnsCacheTTL    = 5 * time.Minute
+	reportCacheTTL = 15 * time.Second
+)
+
+type reportProbeKey struct {
+	client     *Client
+	serverPort int
+	preferred  int
+}
+
+type reportProbeResult struct {
+	status      Status
+	port        int
+	exposed     bool
+	exposureErr error
+	expires     time.Time
+}
 
 var (
 	defaultClient = NewClient()
 
 	dnsMu      sync.Mutex
+	dnsClient  *Client
 	dnsName    string
 	dnsExpires time.Time
+	dnsGroup   singleflight.Group
+
+	reportMu    sync.Mutex
+	reportKey   reportProbeKey
+	reportCache reportProbeResult
+	reportGroup singleflight.Group
 
 	defaultChecker = &Checker{
 		Settings: func() Identity { return LoadState().Identity },
@@ -32,15 +57,34 @@ var (
 )
 
 func cachedDNSName(ctx context.Context) string {
+	client := defaultClient
+	now := time.Now()
 	dnsMu.Lock()
-	defer dnsMu.Unlock()
-	if dnsName != "" && time.Now().Before(dnsExpires) {
-		return dnsName
+	if dnsClient == client && dnsName != "" && now.Before(dnsExpires) {
+		name := dnsName
+		dnsMu.Unlock()
+		return name
 	}
-	status := defaultClient.Status(context.WithoutCancel(ctx))
-	dnsName = status.DNSName
-	dnsExpires = time.Now().Add(dnsCacheTTL)
-	return dnsName
+	dnsMu.Unlock()
+
+	value, _, _ := dnsGroup.Do("dns", func() (any, error) {
+		status := client.Status(context.WithoutCancel(ctx))
+		dnsMu.Lock()
+		dnsClient = client
+		dnsName = status.DNSName
+		dnsExpires = time.Now().Add(dnsCacheTTL)
+		dnsMu.Unlock()
+		return status.DNSName, nil
+	})
+	name, _ := value.(string)
+	return name
+}
+
+func invalidateReportCache() {
+	reportMu.Lock()
+	reportCache = reportProbeResult{}
+	reportKey = reportProbeKey{}
+	reportMu.Unlock()
 }
 
 // CheckIdentity reports whether a management request may skip the key. It is the
@@ -81,9 +125,39 @@ type IdentityReport struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// BuildReport gathers the state shown by `tpr status` and the panel.
-func (c *Client) BuildReport(ctx context.Context, info setup.ServerInfo, state State) Report {
-	status := c.Status(ctx)
+// probeCLI queries tailscale status and serve status concurrently so a cold
+// report pays one CLI round-trip instead of two back-to-back.
+func (c *Client) probeCLI(ctx context.Context, serverPort, preferred int) reportProbeResult {
+	if c.Binary() == "" {
+		return reportProbeResult{status: c.Status(ctx)}
+	}
+	var (
+		wg          sync.WaitGroup
+		status      Status
+		port        int
+		exposed     bool
+		exposureErr error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		status = c.Status(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		port, exposed, exposureErr = c.FindExposure(ctx, serverPort, preferred)
+	}()
+	wg.Wait()
+	return reportProbeResult{
+		status:      status,
+		port:        port,
+		exposed:     exposed,
+		exposureErr: exposureErr,
+	}
+}
+
+func (c *Client) assembleReport(probe reportProbeResult, info setup.ServerInfo, state State) Report {
+	status := probe.status
 	report := Report{
 		Installed: status.Installed,
 		LoggedIn:  status.LoggedIn,
@@ -106,16 +180,52 @@ func (c *Client) BuildReport(ctx context.Context, info setup.ServerInfo, state S
 	if !status.LoggedIn {
 		return report
 	}
-	port, exposed, err := c.FindExposure(ctx, info.Port, state.Port)
 	switch {
-	case err != nil:
-		report.Hint = "Could not read the current serve settings: " + err.Error()
-	case exposed:
+	case probe.exposureErr != nil:
+		report.Hint = "Could not read the current serve settings: " + probe.exposureErr.Error()
+	case probe.exposed:
 		report.Exposed = true
-		report.Port = port
-		report.URL = c.URLFor(status.DNSName, port)
+		report.Port = probe.port
+		report.URL = c.URLFor(status.DNSName, probe.port)
 	}
 	return report
+}
+
+// BuildReport gathers the state shown by `tpr status` and the panel.
+func (c *Client) BuildReport(ctx context.Context, info setup.ServerInfo, state State) Report {
+	return c.assembleReport(c.probeCLI(ctx, info.Port, state.Port), info, state)
+}
+
+func buildReportCached(ctx context.Context, info setup.ServerInfo, state State) Report {
+	client := defaultClient
+	key := reportProbeKey{client: client, serverPort: info.Port, preferred: state.Port}
+	now := time.Now()
+	reportMu.Lock()
+	if reportKey == key && now.Before(reportCache.expires) {
+		probe := reportCache
+		reportMu.Unlock()
+		return client.assembleReport(probe, info, state)
+	}
+	reportMu.Unlock()
+
+	value, _, _ := reportGroup.Do(fmt.Sprintf("%p:%d:%d", client, info.Port, state.Port), func() (any, error) {
+		probe := client.probeCLI(context.WithoutCancel(ctx), info.Port, state.Port)
+		probe.expires = time.Now().Add(reportCacheTTL)
+		reportMu.Lock()
+		reportKey = key
+		reportCache = probe
+		reportMu.Unlock()
+		if probe.status.DNSName != "" {
+			dnsMu.Lock()
+			dnsClient = client
+			dnsName = probe.status.DNSName
+			dnsExpires = time.Now().Add(dnsCacheTTL)
+			dnsMu.Unlock()
+		}
+		return probe, nil
+	})
+	probe, _ := value.(reportProbeResult)
+	return client.assembleReport(probe, info, state)
 }
 
 // URLFor returns the tailnet URL for a published port.
@@ -131,7 +241,7 @@ func (c *Client) URLFor(dnsName string, port int) string {
 
 // HubURL returns the tailnet URL of this server, or "" when it is not published.
 func HubURL(ctx context.Context, info setup.ServerInfo) string {
-	return defaultClient.BuildReport(ctx, info, LoadState()).URL
+	return buildReportCached(ctx, info, LoadState()).URL
 }
 
 func currentInfo() (setup.ServerInfo, error) {
@@ -153,7 +263,7 @@ func handleGet(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read the config: " + err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, defaultClient.BuildReport(c.Request.Context(), info, LoadState()))
+	c.JSON(http.StatusOK, buildReportCached(c.Request.Context(), info, LoadState()))
 }
 
 // Publish exposes the server and remembers the port.
@@ -202,7 +312,8 @@ func handleExpose(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, defaultClient.BuildReport(c.Request.Context(), info, LoadState()))
+	invalidateReportCache()
+	c.JSON(http.StatusOK, buildReportCached(c.Request.Context(), info, LoadState()))
 }
 
 func handleUnexpose(c *gin.Context) {
@@ -215,7 +326,8 @@ func handleUnexpose(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, defaultClient.BuildReport(c.Request.Context(), info, LoadState()))
+	invalidateReportCache()
+	c.JSON(http.StatusOK, buildReportCached(c.Request.Context(), info, LoadState()))
 }
 
 func handleIdentity(c *gin.Context) {
@@ -257,5 +369,5 @@ func handleIdentity(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not save: " + strings.TrimSpace(err.Error())})
 		return
 	}
-	c.JSON(http.StatusOK, defaultClient.BuildReport(c.Request.Context(), info, state))
+	c.JSON(http.StatusOK, buildReportCached(c.Request.Context(), info, state))
 }

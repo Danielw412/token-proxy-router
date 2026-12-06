@@ -70,6 +70,7 @@ func responseCompressionMiddleware(cfg *config.Config) gin.HandlerFunc {
 			encoding:       encoding,
 			minBytes:       minBytes,
 		}
+		c.Set("tpr_response_compression", true) // TPR: allow cached handlers to serve pre-compressed bytes
 		c.Writer = writer
 		c.Next()
 	}

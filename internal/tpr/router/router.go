@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/router/engine"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
@@ -77,6 +78,7 @@ func Start(mgr *coreauth.Manager, cfg func() *config.Config) *Router {
 		pool.addSnapshots()
 	}
 	current.Store(r)
+	logging.SetTPRResponseHeaderObserver(r.ObserveHeaders)
 	return r
 }
 
@@ -84,7 +86,9 @@ func Start(mgr *coreauth.Manager, cfg func() *config.Config) *Router {
 // after this point go to upstream selection.
 func (r *Router) Stop() {
 	r.stopped.Store(true)
-	current.CompareAndSwap(r, nil)
+	if current.CompareAndSwap(r, nil) {
+		logging.SetTPRResponseHeaderObserver(nil)
+	}
 	for _, pool := range r.pools {
 		pool.stop()
 	}
@@ -298,6 +302,26 @@ func (r *Router) HandleUsage(_ context.Context, rec usage.Record) {
 	}
 	pool.Engine.ObserveUsage(obs)
 	r.notifyObservers(pool.provider, rec.AuthID)
+}
+
+// ObserveHeaders updates quota from response headers as soon as they arrive
+// (at TTFT or on websocket quota events) so concurrent requests can switch away
+// before a long stream completes.
+func (r *Router) ObserveHeaders(provider, authID string, headers http.Header) {
+	defer func() {
+		if v := recover(); v != nil {
+			r.logPanic(v)
+		}
+	}()
+	if r.stopped.Load() || authID == "" || len(headers) == 0 {
+		return
+	}
+	pool := r.pools[strings.ToLower(strings.TrimSpace(provider))]
+	if pool == nil {
+		return
+	}
+	pool.Engine.ObserveHeaders(authID, map[string][]string(headers), time.Now())
+	r.notifyObservers(pool.provider, authID)
 }
 
 // claudeRejected reuses the executor's reading of Anthropic's headers, so an

@@ -159,6 +159,11 @@ func NewUsageReporter(ctx context.Context, provider, model string, auth *cliprox
 		reporter.authIndex = auth.EnsureIndex()
 		reporter.accessTokenHash = authAccessTokenSHA256(auth)
 		reporter.requestScopedRules = cliproxyauth.ResolveRequestScopedErrorRules(auth, cliproxyauth.RequestScopedErrorConfigFromContext(ctx))
+		obsProvider := provider
+		if obsProvider == "" {
+			obsProvider = auth.Provider
+		}
+		internallogging.SetResponseHeadersAuth(ctx, obsProvider, auth.ID) // TPR: tag attempt headers for TTFT quota routing
 	}
 	return reporter
 }

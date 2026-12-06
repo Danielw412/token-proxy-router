@@ -18,7 +18,7 @@ const (
 	headerLogin   = "Tailscale-User-Login"
 	headerFunnel  = "Tailscale-Funnel-Request"
 	headerForward = "X-Forwarded-For"
-	whoisCacheTTL = 10 * time.Second
+	whoisCacheTTL = 60 * time.Second
 )
 
 // tailnetRanges are the only addresses Tailscale gives to tailnet devices.
@@ -62,14 +62,8 @@ func (k *Checker) Check(r *http.Request, bindHost string) (string, bool) {
 	if r == nil || k == nil {
 		return "", false
 	}
-	settings := k.Settings()
-	if !settings.Enabled || len(settings.AllowedLogins) == 0 {
-		return "", false
-	}
-	if !setup.IsLoopbackHost(bindHost) || !peerIsLoopback(r.RemoteAddr) {
-		return "", false
-	}
-	// Funnel traffic comes from the public internet and is never a tailnet user.
+	// Reject requests without Tailscale serve headers before reading settings or
+	// touching any locks, since most local management traffic never uses identity.
 	if r.Header.Get(headerFunnel) != "" {
 		return "", false
 	}
@@ -78,7 +72,10 @@ func (k *Checker) Check(r *http.Request, bindHost string) (string, bool) {
 		return "", false
 	}
 	login := strings.TrimSpace(logins[0])
-	if login == "" || strings.EqualFold(login, taggedLogin) || !settings.allows(login) {
+	if login == "" || strings.EqualFold(login, taggedLogin) {
+		return "", false
+	}
+	if !setup.IsLoopbackHost(bindHost) || !peerIsLoopback(r.RemoteAddr) {
 		return "", false
 	}
 	addr, ok := forwardedTailnetAddr(r)
@@ -86,6 +83,10 @@ func (k *Checker) Check(r *http.Request, bindHost string) (string, bool) {
 		return "", false
 	}
 	if !browserRequestIsSameOrigin(r) {
+		return "", false
+	}
+	settings := k.Settings()
+	if !settings.Enabled || len(settings.AllowedLogins) == 0 || !settings.allows(login) {
 		return "", false
 	}
 	peerTrusted := k.PeerTrusted

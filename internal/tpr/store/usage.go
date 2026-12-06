@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"time"
 
@@ -86,12 +87,14 @@ func (s *Store) AddKeyUsage(pending map[string]map[int64]KeyHour) error {
 // KeyUsage returns each key's hours in [from, to], keyed by key ID, oldest first.
 func (s *Store) KeyUsage(from, to time.Time) (map[string][]KeyHour, error) {
 	out := map[string][]KeyHour{}
+	start := timeKey(from.Truncate(time.Hour))
+	end := timeKey(to)
 	err := s.db.View(func(tx *bolt.Tx) error {
 		root := tx.Bucket(bucketUsage)
-		end := timeKey(to)
 		for _, name := range nestedNames(root) {
+			keyName := string(name)
 			c := root.Bucket(name).Cursor()
-			for k, v := c.Seek(timeKey(from.Truncate(time.Hour))); k != nil && string(k) <= string(end); k, v = c.Next() {
+			for k, v := c.Seek(start); k != nil && bytes.Compare(k, end) <= 0; k, v = c.Next() {
 				at, ok := keyTime(k)
 				if !ok {
 					continue
@@ -101,7 +104,7 @@ func (s *Store) KeyUsage(from, to time.Time) (map[string][]KeyHour, error) {
 					continue
 				}
 				row.Hour = at
-				out[string(name)] = append(out[string(name)], row)
+				out[keyName] = append(out[keyName], row)
 			}
 		}
 		return nil
