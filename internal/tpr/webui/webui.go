@@ -6,15 +6,19 @@
 package webui
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/gin-gonic/gin"
+	"github.com/klauspost/compress/zstd"
 )
 
 const fileName = "management.html"
@@ -37,6 +41,12 @@ var (
 	page     []byte
 	built    bool
 	etag     string
+
+	zstdOnce sync.Once
+	pageZstd []byte
+
+	gzipOnce sync.Once
+	pageGzip []byte
 )
 
 func load() {
@@ -50,6 +60,77 @@ func load() {
 		sum := sha256.Sum256(page)
 		etag = `"` + hex.EncodeToString(sum[:8]) + `"`
 	})
+}
+
+func compressedZstd() []byte {
+	zstdOnce.Do(func() {
+		enc, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedDefault))
+		if err != nil {
+			return
+		}
+		defer func() { _ = enc.Close() }()
+		pageZstd = enc.EncodeAll(page, nil)
+	})
+	return pageZstd
+}
+
+func compressedGzip() []byte {
+	gzipOnce.Do(func() {
+		var buf bytes.Buffer
+		zw, err := gzip.NewWriterLevel(&buf, gzip.DefaultCompression)
+		if err != nil {
+			return
+		}
+		if _, err = zw.Write(page); err != nil {
+			_ = zw.Close()
+			return
+		}
+		if err = zw.Close(); err != nil {
+			return
+		}
+		pageGzip = buf.Bytes()
+	})
+	return pageGzip
+}
+
+func negotiateEncoding(header string) string {
+	if strings.TrimSpace(header) == "" {
+		return ""
+	}
+	qualities := map[string]float64{}
+	for _, token := range strings.Split(header, ",") {
+		parts := strings.Split(token, ";")
+		name := strings.ToLower(strings.TrimSpace(parts[0]))
+		if name == "" {
+			continue
+		}
+		q := 1.0
+		for _, param := range parts[1:] {
+			k, v, ok := strings.Cut(param, "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+				continue
+			}
+			parsed, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+			if err != nil || parsed < 0 || parsed > 1 {
+				q = 0
+			} else {
+				q = parsed
+			}
+		}
+		qualities[name] = q
+	}
+	wildcard := qualities["*"]
+	best, bestQ := "", 0.0
+	for _, enc := range []string{"zstd", "gzip"} {
+		q, ok := qualities[enc]
+		if !ok {
+			q = wildcard
+		}
+		if q > bestQ {
+			best, bestQ = enc, q
+		}
+	}
+	return best
 }
 
 // Built reports whether the real panel is compiled in.
@@ -68,10 +149,27 @@ func Serve(c *gin.Context) bool {
 	load()
 	c.Header("Cache-Control", "no-cache")
 	c.Header("ETag", etag)
+	c.Header("Vary", "Accept-Encoding")
 	if c.GetHeader("If-None-Match") == etag {
 		c.Status(http.StatusNotModified)
 		c.Writer.WriteHeaderNow()
 		return true
+	}
+	if built {
+		switch negotiateEncoding(strings.Join(c.Request.Header.Values("Accept-Encoding"), ",")) {
+		case "zstd":
+			if body := compressedZstd(); len(body) > 0 {
+				c.Header("Content-Encoding", "zstd")
+				c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+				return true
+			}
+		case "gzip":
+			if body := compressedGzip(); len(body) > 0 {
+				c.Header("Content-Encoding", "gzip")
+				c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+				return true
+			}
+		}
 	}
 	c.Data(http.StatusOK, "text/html; charset=utf-8", page)
 	return true

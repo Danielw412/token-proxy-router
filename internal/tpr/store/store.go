@@ -4,6 +4,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -55,10 +56,15 @@ var ErrInUse = errors.New("the database is in use by another Token Proxy Router 
 
 // Store is safe for concurrent use.
 type Store struct {
-	db   *bolt.DB
-	path string
-	seq  atomic.Uint64
+	db         *bolt.DB
+	path       string
+	seq        atomic.Uint64
+	samplesGen atomic.Uint64
 }
+
+// SamplesGeneration increments whenever quota samples are appended or pruned,
+// allowing callers to cache decoded sample series safely.
+func (s *Store) SamplesGeneration() uint64 { return s.samplesGen.Load() }
 
 var current atomic.Pointer[Store]
 
@@ -289,6 +295,9 @@ func (s *Store) retentionStep(now time.Time) (int, error) {
 		}
 		return nil
 	})
+	if err == nil && worked > 0 {
+		s.samplesGen.Add(1)
+	}
 	return worked, err
 }
 
@@ -308,7 +317,7 @@ func nestedNames(parent *bolt.Bucket) [][]byte {
 func rollUp(series, target *bolt.Bucket, cut []byte, limit int) (int, error) {
 	worked := 0
 	c := series.Cursor()
-	for k, v := c.First(); k != nil && worked < limit && string(k) < string(cut); k, v = c.First() {
+	for k, v := c.First(); k != nil && worked < limit && bytes.Compare(k, cut) < 0; k, v = c.First() {
 		if at, ok := keyTime(k); ok {
 			if err := target.Put(timeKey(at.Truncate(time.Hour)), v); err != nil {
 				return worked, err
@@ -325,7 +334,7 @@ func rollUp(series, target *bolt.Bucket, cut []byte, limit int) (int, error) {
 func dropOlder(series *bolt.Bucket, cut []byte, limit int) (int, error) {
 	worked := 0
 	c := series.Cursor()
-	for k, _ := c.First(); k != nil && worked < limit && string(k) < string(cut); k, _ = c.First() {
+	for k, _ := c.First(); k != nil && worked < limit && bytes.Compare(k, cut) < 0; k, _ = c.First() {
 		if err := c.Delete(); err != nil {
 			return worked, err
 		}

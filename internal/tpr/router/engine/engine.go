@@ -30,13 +30,14 @@ const (
 	// Ranking tolerances: weekly resets closer together than weeklyTie, or
 	// remaining quota within remainingTie points, count as equal so the next
 	// criterion decides. Switching back for an earlier 5-hour reset needs at
-	// least fiveHourLead.
+	// least fiveHourLead and at least fiveHourMinRunway left in that window.
 	weeklyTie = 24 * time.Hour
 	// busyWindow: a session that sent a request this recently counts as
 	// working now; otherwise it is idle (its cache may still be warm).
-	busyWindow   = 5 * time.Minute
-	remainingTie = 5.0
-	fiveHourLead = 30 * time.Minute
+	busyWindow        = 5 * time.Minute
+	remainingTie      = 5.0
+	fiveHourLead      = 30 * time.Minute
+	fiveHourMinRunway = 10 * time.Minute
 	// familyTTL bounds memory for idle sessions.
 	familyTTL   = 24 * time.Hour
 	maxFamilies = 4000
@@ -835,6 +836,9 @@ func (e *Engine) preferredOver(best, cur string, now time.Time) (bool, string) {
 			}
 			return true, fmt.Sprintf("Switched to %s: its weekly quota resets sooner (%s), so it is used before it expires", e.describeChoice(best, now), b.weekly.Local().Format("Mon 3:04 PM"))
 		case RankFiveHourReset:
+			if b.window.Sub(now) < fiveHourMinRunway {
+				return false, ""
+			}
 			if !c.window.IsZero() && c.window.Sub(b.window) < fiveHourLead {
 				return false, ""
 			}
@@ -1293,6 +1297,31 @@ func (e *Engine) ObserveUsage(o UsageObservation) {
 		// handle: it cools the credential down and stops offering it, which
 		// the router treats as a transient detour.
 	}
+	e.noteHealth(a, now)
+	e.evaluateActive(now)
+}
+
+// ObserveHeaders ingests rate-limit headers as soon as an upstream response
+// begins (TTFT) or a websocket quota event arrives, without waiting for the
+// full stream to complete. It only updates quota state so concurrent requests
+// can switch accounts before hitting 429; LastUsed, WindowUntil and request
+// failures remain owned by ObserveUsage.
+func (e *Engine) ObserveHeaders(id string, headers map[string][]string, at time.Time) {
+	if id == "" || len(headers) == 0 {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := e.now()
+	if at.IsZero() || at.After(now) || now.Sub(at) > 6*time.Hour {
+		at = now
+	}
+	q, ok := e.parseHeaders(headers, at)
+	if !ok {
+		return
+	}
+	a := e.account(id)
+	e.mergeQuota(a, q, now)
 	e.noteHealth(a, now)
 	e.evaluateActive(now)
 }

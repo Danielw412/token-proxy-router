@@ -62,11 +62,12 @@ func Start(mgr *coreauth.Manager, cfg func() *config.Config) (stop func()) {
 
 	q := quota.Start(st, r)
 	stops = append(stops, q.Stop)
+	h := health.Start(mgr, st)
+	stops = append(stops, h.Stop)
 	a := alerts.Start(st, q)
+	a.SetHealthSource(h)
 	stops = append(stops, a.Stop)
 	k := keyusage.Start(st, cfg)
 	stops = append(stops, k.Stop)
-	h := health.Start(mgr, st)
-	stops = append(stops, h.Stop)
 	return stop
 }

@@ -156,3 +156,26 @@ func TestUnexposeRouteOnlyTouchesOurs(t *testing.T) {
 		t.Fatalf("calls = %v", fake.calls)
 	}
 }
+
+func TestGetCachesCLIProbesAndInvalidatesOnExpose(t *testing.T) {
+	fake := &fakeCLI{responses: map[string]fakeResponse{"status --json": running(), "serve status --json": {stdout: serveEmpty}}}
+	engine := routeEnv(t, "127.0.0.1", fake)
+	for range 3 {
+		if rr := call(engine, http.MethodGet, "/tailscale", ""); rr.Code != http.StatusOK {
+			t.Fatalf("status=%d", rr.Code)
+		}
+	}
+	if got := fake.callCount("status --json"); got != 1 {
+		t.Fatalf("status --json calls = %d, want 1", got)
+	}
+	if got := fake.callCount("serve status --json"); got != 1 {
+		t.Fatalf("serve status --json calls = %d, want 1", got)
+	}
+	// Expose invalidates the cached CLI probe so the response reflects the new state.
+	if rr := call(engine, http.MethodPost, "/tailscale/expose", `{"port":8443}`); rr.Code != http.StatusOK {
+		t.Fatalf("expose status=%d body=%s", rr.Code, rr.Body)
+	}
+	if got := fake.callCount("status --json"); got < 2 {
+		t.Fatalf("status --json calls after expose = %d, want >= 2", got)
+	}
+}

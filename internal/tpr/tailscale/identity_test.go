@@ -147,6 +147,23 @@ func TestIdentityRejections(t *testing.T) {
 	}
 }
 
+func TestIdentityNeverCallsSettingsWithoutLoginHeader(t *testing.T) {
+	settingsCalled := false
+	checker := newChecker(okWhois)
+	checker.Settings = func() Identity {
+		settingsCalled = true
+		return Identity{Enabled: true, AllowedLogins: []string{testLogin}}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/v8/management/config", nil)
+	r.RemoteAddr = "127.0.0.1:50000"
+	if _, ok := checker.Check(r, "127.0.0.1"); ok {
+		t.Fatal("expected rejection without login header")
+	}
+	if settingsCalled {
+		t.Fatal("Settings() must not run when Tailscale-User-Login is absent")
+	}
+}
+
 func TestIdentityNeverCallsWhoisBeforeCheapChecksPass(t *testing.T) {
 	called := false
 	checker := newChecker(func(context.Context, string) (string, error) {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/health"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/quota"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/store"
 )
@@ -501,5 +502,78 @@ func TestAPIContract(t *testing.T) {
 		if _, ok := event[key]; !ok {
 			t.Errorf("event is missing %q", key)
 		}
+	}
+}
+
+type fakeHealth struct {
+	mu       sync.Mutex
+	accounts []health.Account
+}
+
+func (f *fakeHealth) Accounts() []health.Account {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]health.Account(nil), f.accounts...)
+}
+
+func (f *fakeHealth) set(accounts ...health.Account) {
+	f.mu.Lock()
+	f.accounts = accounts
+	f.mu.Unlock()
+}
+
+func TestExpiredAccountTriggersAndClearsAuthAlert(t *testing.T) {
+	s, _, r, _ := setup(t)
+	h := &fakeHealth{}
+	s.SetHealthSource(h)
+	ctx := context.Background()
+
+	h.set(
+		health.Account{ID: "claude-a", Provider: "claude", Label: "alice@example.com", Status: health.StatusExpired},
+		health.Account{ID: "codex-a", Provider: "codex", Label: "bob@example.com", Status: health.StatusOK},
+	)
+	if err := s.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r.count() != 1 {
+		t.Fatalf("sent %d notifications, want 1", r.count())
+	}
+	if !strings.Contains(r.sent[0].message, "Claude") || !strings.Contains(r.sent[0].message, "expired") {
+		t.Fatalf("message = %q", r.sent[0].message)
+	}
+	active := s.View().Active
+	if len(active) != 1 || active[0].Kind != KindAccountAuthError {
+		t.Fatalf("active = %+v", active)
+	}
+
+	h.set(health.Account{ID: "claude-a", Provider: "claude", Label: "alice@example.com", Status: health.StatusOK})
+	if err := s.Evaluate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.View().Active) != 0 {
+		t.Fatalf("auth alert should have cleared: %+v", s.View().Active)
+	}
+}
+
+func TestEvaluateSkipsResetMarkWriteWhenResetAlertsAreOff(t *testing.T) {
+	s, _, _, clk := setup(t)
+	s.settings.NotifyOnReset = false
+	if err := s.Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	clk.add(2 * time.Hour)
+	if err := s.Evaluate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var saved time.Time
+	ok, err := s.store.GetJSON(resetMarkKey, &saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok {
+		t.Fatalf("resetMarkKey should not be written when NotifyOnReset is off, got %v", saved)
 	}
 }

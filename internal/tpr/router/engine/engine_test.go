@@ -315,6 +315,22 @@ func TestSwitchBackFollowsTheRanking(t *testing.T) {
 		t.Fatalf("expected a 5-hour switch: %+v", e.View(0).History)
 	}
 
+	// Do not switch to a 5-hour window that is about to expire in moments.
+	eShort, clkShort := newTestEngine(t, func(s *Settings) {
+		s.RankBy = []string{RankFiveHourReset}
+		s.AccountOrder = []string{accA, accB}
+	})
+	quota(eShort, accA, 10, 30, 4*time.Hour, 5*24*time.Hour)
+	polled(eShort, accB, 0, 30, 5*time.Hour, 5*24*time.Hour)
+	mustRoute(t, pickFor(t, eShort, session("s1")), accA)
+	clkShort.add(25 * time.Minute)
+	// B's 5-hour window only has 2 minutes left before resetting.
+	quota(eShort, accB, 20, 30, 2*time.Minute, 5*24*time.Hour)
+	mustRoute(t, pickFor(t, eShort, session("s2")), accA)
+	if historyHas(eShort, "switch", "5-hour window resets sooner") {
+		t.Fatalf("must not switch to a window with only 2 minutes left: %+v", eShort.View(0).History)
+	}
+
 	// Most quota left only moves the account when it is ranked first.
 	for _, tc := range []struct {
 		rank []string

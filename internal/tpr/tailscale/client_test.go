@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 )
 
 type fakeCLI struct {
+	mu        sync.Mutex
 	responses map[string]fakeResponse
 	calls     []string
 }
@@ -23,20 +25,36 @@ func (f *fakeCLI) client() *Client {
 		Binary: func() string { return "tailscale" },
 		Run: func(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 			key := strings.Join(args, " ")
+			f.mu.Lock()
 			f.calls = append(f.calls, key)
 			response := f.responses[key]
+			f.mu.Unlock()
 			return []byte(response.stdout), []byte(response.stderr), response.err
 		},
 	}
 }
 
 func (f *fakeCLI) called(key string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for _, call := range f.calls {
 		if call == key {
 			return true
 		}
 	}
 	return false
+}
+
+func (f *fakeCLI) callCount(key string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, call := range f.calls {
+		if call == key {
+			n++
+		}
+	}
+	return n
 }
 
 const (

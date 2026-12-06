@@ -35,7 +35,16 @@ const (
 	refreshEvery = time.Minute
 	// burnLookback reaches past the burn window for the baseline sample.
 	burnLookback = 24 * time.Hour
+	// maxCacheSpan bounds how wide a history window the in-memory sample cache holds.
+	maxCacheSpan = 31 * 24 * time.Hour
 )
+
+type sampleCacheEntry struct {
+	gen     uint64
+	from    time.Time
+	samples map[string][]store.Sample
+	firstAt map[string]time.Time
+}
 
 // Service records samples from the router's observations and answers queries.
 // It does no polling of its own: the router's pools already poll idle accounts,
@@ -48,6 +57,9 @@ type Service struct {
 	mu      sync.Mutex
 	last    map[string]store.Sample
 	pending []store.SampleRecord
+
+	cacheMu     sync.Mutex
+	sampleCache map[string]sampleCacheEntry
 
 	lastRefresh atomic.Int64
 	cancel      context.CancelFunc
@@ -64,7 +76,13 @@ func New(st *store.Store, r *router.Router, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{store: st, router: r, now: now, last: map[string]store.Sample{}}
+	return &Service{
+		store:       st,
+		router:      r,
+		now:         now,
+		last:        map[string]store.Sample{},
+		sampleCache: map[string]sampleCacheEntry{},
+	}
 }
 
 // Start begins collecting from the router and makes the service current.
@@ -290,9 +308,20 @@ func (s *Service) poolView(provider string, pool *router.Pool, now time.Time, q 
 	if lookback := now.Add(-q.Burn - burnLookback); lookback.Before(seriesFrom) {
 		seriesFrom = lookback
 	}
-	views := make([]AccountView, 0, len(accounts))
-	inputs := make([]AccountInput, 0, len(accounts))
-	fiveHour := make([]AccountInput, 0, len(accounts))
+	accountIDs := make([]string, 0, len(accounts))
+	for _, a := range accounts {
+		if len(q.Accounts) > 0 && !q.Accounts[a.ID] {
+			continue
+		}
+		accountIDs = append(accountIDs, a.ID)
+	}
+	samplesByID, firstByID, err := s.poolSamples(provider, accountIDs, seriesFrom, now)
+	if err != nil {
+		return PoolView{}, fmt.Errorf("read history: %w", err)
+	}
+	views := make([]AccountView, 0, len(accountIDs))
+	inputs := make([]AccountInput, 0, len(accountIDs))
+	fiveHour := make([]AccountInput, 0, len(accountIDs))
 	var firstSample *time.Time
 	for _, a := range accounts {
 		if len(q.Accounts) > 0 && !q.Accounts[a.ID] {
@@ -334,12 +363,8 @@ func (s *Service) poolView(provider string, pool *router.Pool, now time.Time, q 
 			}
 			fiveHour = append(fiveHour, AccountInput{Weight: input.Weight, Counted: input.Counted, Known: true, Remaining: remaining})
 		}
-		samples, err := s.store.Samples(provider, a.ID, seriesFrom, now)
-		if err != nil {
-			return PoolView{}, fmt.Errorf("read history: %w", err)
-		}
-		input.Series = seriesFor(samples, q.Window)
-		if first, ok, errFirst := s.store.FirstSampleAt(provider, a.ID); errFirst == nil && ok && (firstSample == nil || first.Before(*firstSample)) {
+		input.Series = seriesFor(samplesByID[a.ID], q.Window)
+		if first, ok := firstByID[a.ID]; ok && (firstSample == nil || first.Before(*firstSample)) {
 			firstValue := first
 			firstSample = &firstValue
 		}
@@ -355,6 +380,67 @@ func (s *Service) poolView(provider string, pool *router.Pool, now time.Time, q 
 		FiveHourRemainingPercent: fiveHourRemaining, FiveHourCapacityPercent: fiveHourCapacity,
 		Result: result,
 	}, nil
+}
+
+func (s *Service) poolSamples(provider string, ids []string, from, to time.Time) (map[string][]store.Sample, map[string]time.Time, error) {
+	if len(ids) == 0 {
+		return map[string][]store.Sample{}, map[string]time.Time{}, nil
+	}
+	if to.Sub(from) > maxCacheSpan {
+		return s.store.PoolSamples(provider, ids, from, to)
+	}
+	gen := s.store.SamplesGeneration()
+	s.cacheMu.Lock()
+	entry, ok := s.sampleCache[provider]
+	if ok && entry.gen == gen && !from.Before(entry.from) && hasAllAccounts(entry.samples, ids) {
+		sliced := make(map[string][]store.Sample, len(ids))
+		for _, id := range ids {
+			sliced[id] = sliceSamples(entry.samples[id], from, to)
+		}
+		firstAt := entry.firstAt
+		s.cacheMu.Unlock()
+		return sliced, firstAt, nil
+	}
+	s.cacheMu.Unlock()
+
+	all, firstAt, err := s.store.PoolSamples(provider, ids, from, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.store.SamplesGeneration() == gen {
+		s.cacheMu.Lock()
+		if s.sampleCache == nil {
+			s.sampleCache = map[string]sampleCacheEntry{}
+		}
+		s.sampleCache[provider] = sampleCacheEntry{gen: gen, from: from, samples: all, firstAt: firstAt}
+		s.cacheMu.Unlock()
+	}
+	sliced := make(map[string][]store.Sample, len(ids))
+	for _, id := range ids {
+		sliced[id] = sliceSamples(all[id], from, to)
+	}
+	return sliced, firstAt, nil
+}
+
+func hasAllAccounts(samples map[string][]store.Sample, ids []string) bool {
+	for _, id := range ids {
+		if _, ok := samples[id]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func sliceSamples(all []store.Sample, from, to time.Time) []store.Sample {
+	if len(all) == 0 {
+		return nil
+	}
+	lo := sort.Search(len(all), func(i int) bool { return !all[i].At.Before(from) })
+	if lo >= len(all) {
+		return nil
+	}
+	hi := sort.Search(len(all)-lo, func(i int) bool { return all[lo+i].At.After(to) }) + lo
+	return all[lo:hi]
 }
 
 func seriesFor(samples []store.Sample, window string) []SeriesPoint {

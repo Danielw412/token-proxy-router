@@ -11,11 +11,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/home"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/setup"
 )
+
+const stateCacheTTL = 5 * time.Second
 
 // Identity holds the identity sign-in settings. It is off by default.
 type Identity struct {
@@ -38,35 +41,62 @@ type State struct {
 	Identity Identity `json:"identity"`
 }
 
-var stateMu sync.Mutex
+var (
+	stateMu          sync.Mutex
+	cachedStatePath  string
+	cachedState      State
+	cachedStateUntil time.Time
+)
+
+func cloneState(s State) State {
+	if s.Identity.AllowedLogins != nil {
+		s.Identity.AllowedLogins = append([]string(nil), s.Identity.AllowedLogins...)
+	}
+	return s
+}
 
 func statePath() string { return filepath.Join(home.DataDir(), "tailscale.json") }
 
-// LoadState reads the persisted state. Anything unreadable means identity
-// sign-in stays off.
+// LoadState reads the persisted state, using a short in-memory cache so hot
+// management middleware paths avoid reading disk on every request while still
+// picking up changes written by separate CLI invocations. Anything unreadable
+// means identity sign-in stays off.
 func LoadState() State {
+	path := statePath()
+	now := time.Now()
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	raw, err := os.ReadFile(statePath())
-	if err != nil {
-		return State{}
+	if path == cachedStatePath && now.Before(cachedStateUntil) {
+		return cloneState(cachedState)
 	}
 	var state State
-	if json.Unmarshal(raw, &state) != nil {
-		return State{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(raw, &state) != nil {
+			state = State{}
+		}
 	}
+	cachedStatePath = path
+	cachedState = cloneState(state)
+	cachedStateUntil = now.Add(stateCacheTTL)
 	return state
 }
 
-// SaveState writes the persisted state.
+// SaveState writes the persisted state and refreshes the in-memory cache.
 func SaveState(state State) error {
 	raw, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
 	}
+	path := statePath()
 	stateMu.Lock()
 	defer stateMu.Unlock()
-	return setup.AtomicWrite(statePath(), raw, 0o600)
+	if err := setup.AtomicWrite(path, raw, 0o600); err != nil {
+		return err
+	}
+	cachedStatePath = path
+	cachedState = cloneState(state)
+	cachedStateUntil = time.Now().Add(stateCacheTTL)
+	return nil
 }
 
 // NormalizeLogins validates an allow list and removes duplicates.

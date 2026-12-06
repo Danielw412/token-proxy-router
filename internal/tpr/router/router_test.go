@@ -788,3 +788,27 @@ func TestOnlyQuotaCooldowns(t *testing.T) {
 		t.Fatal("kept a cooldown made only of usage limits")
 	}
 }
+
+func TestObserveHeadersSwitchesBeforeStreamCompletes(t *testing.T) {
+	r, _ := newTestRouter(t)
+	pool := r.Pool("codex")
+	resp, handled, err := r.PickAuth(context.Background(), pickReq("codex", map[string][]string{"Session_id": {"s1"}}, "codex-a.json", "codex-b.json"))
+	if err != nil || !handled || resp.AuthID != "codex-a.json" {
+		t.Fatalf("initial pick: resp=%+v handled=%v err=%v", resp, handled, err)
+	}
+
+	// Simulate TTFT headers arriving while the stream on codex-a is still open.
+	r.ObserveHeaders("codex", "codex-a.json", http.Header{
+		"X-Codex-Primary-Used-Percent":        {"98"},
+		"X-Codex-Primary-Window-Minutes":      {"300"},
+		"X-Codex-Primary-Reset-After-Seconds": {"3600"},
+	})
+
+	if got := pool.state(5).Active; got != "codex-b.json" {
+		t.Fatalf("active after TTFT header = %q, want codex-b.json", got)
+	}
+	next, handled, err := r.PickAuth(context.Background(), pickReq("codex", map[string][]string{"Session_id": {"s2"}}, "codex-a.json", "codex-b.json"))
+	if err != nil || !handled || next.AuthID != "codex-b.json" {
+		t.Fatalf("concurrent request pick: resp=%+v handled=%v err=%v", next, handled, err)
+	}
+}

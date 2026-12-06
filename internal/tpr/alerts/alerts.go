@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/health"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/quota"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/store"
 	log "github.com/sirupsen/logrus"
@@ -23,11 +24,12 @@ import (
 
 // Event kinds.
 const (
-	KindPoolEmptySoon = "pool_empty_soon"
-	KindAccountLow    = "account_low"
-	KindQuotaReset    = "quota_reset"
-	KindCleared       = "cleared"
-	KindDeliveryError = "delivery_failed"
+	KindPoolEmptySoon    = "pool_empty_soon"
+	KindAccountLow       = "account_low"
+	KindAccountAuthError = "account_auth_error"
+	KindQuotaReset       = "quota_reset"
+	KindCleared          = "cleared"
+	KindDeliveryError    = "delivery_failed"
 )
 
 const (
@@ -99,6 +101,11 @@ type Forecaster interface {
 	Pools(q quota.Query) ([]quota.PoolView, time.Time, error)
 }
 
+// HealthSource supplies account health snapshots. health.Service implements it.
+type HealthSource interface {
+	Accounts() []health.Account
+}
+
 // Service evaluates conditions on a timer.
 type Service struct {
 	store    *store.Store
@@ -106,13 +113,23 @@ type Service struct {
 	send     Sender
 	now      func() time.Time
 
-	mu        sync.Mutex
-	settings  Settings
-	active    map[string]Condition
-	resetMark time.Time
+	mu                 sync.Mutex
+	health             HealthSource
+	settings           Settings
+	active             map[string]Condition
+	resetMark          time.Time
+	lastSavedResetMark time.Time
 
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+// SetHealthSource attaches the account health source so expired sign-ins raise
+// alerts promptly instead of waiting for user traffic to fail.
+func (s *Service) SetHealthSource(h HealthSource) {
+	s.mu.Lock()
+	s.health = h
+	s.mu.Unlock()
 }
 
 var current atomic.Pointer[Service]
@@ -143,6 +160,8 @@ func New(st *store.Store, f Forecaster, send Sender, now func() time.Time) *Serv
 	}
 	if ok, err := st.GetJSON(resetMarkKey, &s.resetMark); err != nil || !ok {
 		s.resetMark = now()
+	} else {
+		s.lastSavedResetMark = s.resetMark
 	}
 	return s
 }
@@ -163,6 +182,18 @@ func (s *Service) Stop() {
 	if s.cancel != nil {
 		s.cancel()
 		<-s.done
+	}
+	s.mu.Lock()
+	shouldSave := s.settings.NotifyOnReset && s.resetMark.After(s.lastSavedResetMark)
+	mark := s.resetMark
+	if shouldSave {
+		s.lastSavedResetMark = mark
+	}
+	s.mu.Unlock()
+	if shouldSave {
+		if errSave := s.store.PutJSON(resetMarkKey, mark); errSave != nil {
+			log.Warnf("alerts: could not save reset mark: %v", errSave)
+		}
 	}
 }
 
@@ -212,6 +243,7 @@ func (s *Service) Evaluate(ctx context.Context) error {
 	// lookback covers resets since the last run, within reason after a long stop.
 	s.mu.Lock()
 	since := s.resetMark
+	healthSrc := s.health
 	s.mu.Unlock()
 	if earliest := now.Add(-maxResetLookback); since.Before(earliest) {
 		since = earliest
@@ -226,9 +258,14 @@ func (s *Service) Evaluate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var healthAccounts []health.Account
+	if healthSrc != nil {
+		healthAccounts = healthSrc.Accounts()
+	}
 
 	s.mu.Lock()
 	conditions := Conditions(now, pools, settings, s.active)
+	conditions = append(conditions, HealthConditions(now, healthAccounts)...)
 	var appeared, cleared []Condition
 	next := make(map[string]Condition, len(conditions))
 	for _, c := range conditions {
@@ -248,6 +285,10 @@ func (s *Service) Evaluate(ctx context.Context) error {
 	s.active = next
 	resets, mark := newResets(pools, s.resetMark, now, settings)
 	s.resetMark = mark
+	saveResetMark := settings.NotifyOnReset && (len(resets) > 0 || s.lastSavedResetMark.IsZero() || mark.Sub(s.lastSavedResetMark) >= time.Hour)
+	if saveResetMark {
+		s.lastSavedResetMark = mark
+	}
 	s.mu.Unlock()
 
 	if changed {
@@ -255,8 +296,10 @@ func (s *Service) Evaluate(ctx context.Context) error {
 			log.Warnf("alerts: could not save alert state: %v", errSave)
 		}
 	}
-	if errSave := s.store.PutJSON(resetMarkKey, mark); errSave != nil {
-		log.Warnf("alerts: could not save reset mark: %v", errSave)
+	if saveResetMark {
+		if errSave := s.store.PutJSON(resetMarkKey, mark); errSave != nil {
+			log.Warnf("alerts: could not save reset mark: %v", errSave)
+		}
 	}
 	sort.Slice(appeared, func(i, j int) bool { return appeared[i].Key < appeared[j].Key })
 	sort.Slice(cleared, func(i, j int) bool { return cleared[i].Key < cleared[j].Key })
@@ -302,6 +345,30 @@ func Conditions(now time.Time, pools []quota.PoolView, settings Settings, active
 				}
 			}
 		}
+	}
+	return out
+}
+
+// HealthConditions turns expired account credentials into alert conditions so
+// broken OAuth sign-ins notify before user requests start failing with 503.
+func HealthConditions(now time.Time, accounts []health.Account) []Condition {
+	var out []Condition
+	for _, a := range accounts {
+		if a.Status != health.StatusExpired {
+			continue
+		}
+		label := a.Label
+		if label == "" {
+			label = a.ID
+		}
+		out = append(out, Condition{
+			Key:      KindAccountAuthError + ":" + a.Provider + ":" + a.ID,
+			Kind:     KindAccountAuthError,
+			Provider: a.Provider,
+			Account:  a.ID,
+			Since:    now,
+			Message:  fmt.Sprintf("%s account %s sign-in expired; sign in again", displayName(a.Provider), label),
+		})
 	}
 	return out
 }
