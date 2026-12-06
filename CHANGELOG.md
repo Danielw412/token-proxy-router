@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.0.13
+
+### Added
+
+- Alerts report expired OAuth sign-ins so you can reconnect an account before requests fail.
+
+### Changed
+
+- Cached Codex model catalogs, pre-compressed panel responses, and less repeated work in
+  Tailscale status checks and quota history reads speed up the panel and model picker.
+- The quota router reads live rate limits as upstream headers arrive. Automatic switch-back
+  based on 5-hour reset time requires at least 10 minutes left in the target window.
+- Based on CLIProxyAPI v8.1.15 (was v8.1.11).
+
+### Fixed
+
+- Claude Code's connectivity probe succeeds without flooding the logs with 404 warnings.
+
 ## v1.0.12
 
 ### Fixed

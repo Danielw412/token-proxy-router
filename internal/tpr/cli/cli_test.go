@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,11 +23,12 @@ import (
 )
 
 type cliEnv struct {
-	dir   string
-	user  string
-	calls []string
-	out   map[string]string
-	fail  map[string]string
+	dir     string
+	user    string
+	callsMu sync.Mutex
+	calls   []string
+	out     map[string]string
+	fail    map[string]string
 }
 
 func newEnv(t *testing.T) *cliEnv {
@@ -59,7 +61,9 @@ func freePortString(t *testing.T) string {
 
 func (e *cliEnv) run(_ context.Context, name string, args ...string) ([]byte, []byte, error) {
 	key := name + " " + strings.Join(args, " ")
+	e.callsMu.Lock()
 	e.calls = append(e.calls, key)
+	e.callsMu.Unlock()
 	for prefix, stderr := range e.fail {
 		if strings.HasPrefix(key, prefix) {
 			return nil, []byte(stderr), errors.New("exit status 1")
