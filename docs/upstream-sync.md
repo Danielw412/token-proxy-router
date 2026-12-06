@@ -89,8 +89,8 @@ lacks. Once upstream lists a model, upstream's entry wins, and the addition can 
 | `internal/registry/codex_client_models.go` | One import. `loadCodexClientModelsFromBytes` passes every Codex client catalog through `tprcatalog.WithCodexClientModels`. |
 | `sdk/api/handlers/openai/codex_client_models.go` | One import. `codexClientModelsResponse` passes the models through `tprcatalog.CodexPickerModels`, which leaves out models only Claude accounts serve while `tprcatalog.HideClaudeFromCodex` is on. It is off by default, so upstream's tests that expect Claude in Codex's catalog still pass; `internal/tpr/cli` turns it on in the `tpr` binary. |
 | `sdk/api/handlers/openai/openai_handlers.go` | Three lines in `OpenAIModels` call `h.writeCachedCodexClientModels` for `?client_version=` requests before falling back to upstream's uncached path. |
-| `sdk/api/handlers/openai/tpr_codex_cache.go` | New file. Serves cached compact and pre-compressed Codex catalogs from `internal/tpr/catalog` when no plugin interceptor or model-detail lookup applies. |
-| `sdk/api/handlers/openai/tpr_codex_picker_test.go` | New file. Checks the hook with the switch on. |
+| `sdk/api/handlers/openai/tpr_codex_cache.go` | New file. Serves cached compact and pre-compressed Codex catalogs from `internal/tpr/catalog`. Plugin interceptors, model-detail lookups and Pi's live Decisions capability listing use the upstream path. |
+| `sdk/api/handlers/openai/tpr_codex_picker_test.go` | Checks the filter with the switch on and Pi's live Decisions capability listing. |
 
 After a merge, check that these three functions are still the only places that store a
 catalog. `TestRefreshedUpstreamCatalogKeepsBundledModels` fails if the refresh path stops

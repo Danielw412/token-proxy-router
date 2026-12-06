@@ -13,10 +13,14 @@ import (
 )
 
 // writeCachedCodexClientModels serves GET /v1/models?client_version=... from
-// TPR's bounded catalog cache when no plugin response interceptor or model
-// detail lookup applies. Returning false falls back to upstream's uncached path.
+// TPR's bounded catalog cache. Returning false falls back to upstream's
+// uncached path.
 func (h *OpenAIAPIHandler) writeCachedCodexClientModels(c *gin.Context, clientVersion string) bool {
 	if h == nil || c == nil || h.PluginHost != nil {
+		return false
+	}
+	// Pi advertises Decisions based on current credential eligibility.
+	if clientVersion == "pi" {
 		return false
 	}
 	if _, detail := c.Get(handlers.ModelDetailIDContextKey); detail {

@@ -131,6 +131,7 @@ These are inherited from upstream. Follow them in upstream code and in `internal
   - hub checks, health probes and diagnostics in `internal/tpr/connect`, `internal/tpr/cli`
     and `internal/tpr/service`
   - utility timeouts in `cmd/fetch_antigravity_models`
+  - per-attempt remote model catalog fetches in `internal/registry/catalog_sources.go`
 - Avoid wall-clock `time.Sleep` in TTL, expiry or ordering tests. Use a controllable clock or
   deterministic synchronization, because Windows timers and CI load make sleeps flaky.
 - Do not make standalone changes to `internal/translator/`.

@@ -68,7 +68,9 @@ func (h *OpenAIAPIHandler) OpenAIModels(c *gin.Context) {
 		if h.writeCachedCodexClientModels(c, clientVersion) { // TPR: cached compact & pre-compressed Codex catalog
 			return
 		}
-		body, errMarshal := codexmodels.MarshalCompact(h.codexClientModelsResponse(clientVersion))
+		catalog := h.codexClientModelsResponse(clientVersion)
+		h.ApplyDecisionsModelCapabilities(c, catalog, nil)
+		body, errMarshal := codexmodels.MarshalCompact(catalog)
 		if errMarshal != nil {
 			c.JSON(http.StatusInternalServerError, handlers.ErrorResponse{
 				Error: handlers.ErrorDetail{
