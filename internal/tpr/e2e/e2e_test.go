@@ -59,6 +59,7 @@ type mock struct {
 	served []string // account file of each model request, in order
 	models map[string]string
 	polls  map[string]int
+	body   []byte // the last Codex model request, as it reached the upstream
 }
 
 func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +142,7 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.record(acct)
 		m.mu.Lock()
 		m.models[acct.file] = payload.Model
+		m.body = raw
 		m.mu.Unlock()
 		m.codexResponse(w, acct)
 	case strings.HasSuffix(r.URL.Path, "/messages"):
@@ -194,6 +196,12 @@ func (m *mock) lastServed() string {
 		return ""
 	}
 	return m.served[len(m.served)-1]
+}
+
+func (m *mock) lastBody() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.body
 }
 
 func (m *mock) set(a *account, used float64, exhausted bool) {
@@ -531,6 +539,45 @@ func (s *server) claude(headers map[string]string, body map[string]any) (string,
 	return s.mock.lastServed(), code
 }
 
+type codexCatalogModel struct {
+	Slug       string `json:"slug"`
+	Visibility string `json:"visibility"`
+	Levels     []struct {
+		Effort string `json:"effort"`
+	} `json:"supported_reasoning_levels"`
+}
+
+func (m codexCatalogModel) efforts() string {
+	var out []string
+	for _, level := range m.Levels {
+		out = append(out, level.Effort)
+	}
+	return strings.Join(out, ",")
+}
+
+// codexCatalog fetches the models Codex's picker shows, as Codex does once
+// tpr connect points its model_catalog_url at the hub.
+func (s *server) codexCatalog(clientVersion string) []codexCatalogModel {
+	s.t.Helper()
+	req, err := http.NewRequest(http.MethodGet, s.base+"/v1/models?client_version="+clientVersion, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+clientKey)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var catalog struct {
+		Models []codexCatalogModel `json:"models"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&catalog); err != nil || resp.StatusCode != 200 {
+		s.t.Fatalf("catalog: %d %v", resp.StatusCode, err)
+	}
+	return catalog.Models
+}
+
 func (s *server) waitForModels() {
 	s.t.Helper()
 	s.waitFor("models to be served", func() bool {
@@ -570,37 +617,77 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("Codex's model picker lists the models TPR ships ahead of upstream", func(t *testing.T) {
-		// tpr connect points Codex's model_catalog_url here.
-		req, err := http.NewRequest(http.MethodGet, s.base+"/v1/models?client_version=0.169.0", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+clientKey)
-		resp, err := s.client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-		var catalog struct {
-			Models []struct {
-				Slug       string `json:"slug"`
-				Visibility string `json:"visibility"`
-			} `json:"models"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&catalog); err != nil || resp.StatusCode != 200 {
-			t.Fatalf("catalog: %d %v", resp.StatusCode, err)
-		}
-		listed := map[string]bool{}
-		for _, m := range catalog.Models {
-			listed[m.Slug] = m.Visibility == "list"
-		}
-		for _, slug := range []string{"gpt-6.2-sol", "gpt-6.2-astra"} {
-			if !listed[slug] {
-				t.Errorf("%s is not listed for Codex 0.169.0", slug)
+		catalog := s.codexCatalog("0.177.0")
+		listed := map[string]codexCatalogModel{}
+		var first string
+		for _, m := range catalog {
+			if m.Visibility != "list" {
+				continue
 			}
+			if first == "" {
+				first = m.Slug
+			}
+			listed[m.Slug] = m
+		}
+		for _, slug := range []string{"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"} {
+			if _, ok := listed[slug]; !ok {
+				t.Errorf("%s is not listed for Codex 0.177.0", slug)
+			}
+		}
+		if first != "gpt-6.3-astra" {
+			t.Errorf("Codex's picker starts with %s, want gpt-6.3-astra", first)
+		}
+		// 6.3 offers what 6.2 offers. Its "persistent" level stays out until the
+		// hub's catalog allows it, as for every other model.
+		if got, want := listed["gpt-6.3-astra"].efforts(), listed["gpt-6.2-astra"].efforts(); got != want {
+			t.Errorf("gpt-6.3-astra reasoning levels = %s, gpt-6.2-astra has %s", got, want)
 		}
 		if _, found := listed[modelA]; found {
 			t.Errorf("%s is a Claude model but Codex's picker lists it", modelA)
+		}
+	})
+
+	t.Run("GPT-6.3 Astra is served exactly like GPT-6.2 Astra", func(t *testing.T) {
+		// "ultra" is a Codex working mode, not an effort Codex sends; upstream
+		// rejects it for every model. 6.3 must match 6.2 either way.
+		for _, effort := range []string{"low", "high", "max", "ultra"} {
+			sent := func(model string) (code int, upstreamModel, upstreamEffort string) {
+				code, _ = s.post("/v1/responses", map[string]string{"Session_id": "astra-" + effort}, map[string]any{
+					"model": model, "stream": false, "reasoning": map[string]any{"effort": effort},
+					"input": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "input_text", "text": "hi"}}}},
+				})
+				if code != 200 {
+					return code, "", ""
+				}
+				var upstream struct {
+					Model     string `json:"model"`
+					Reasoning struct {
+						Effort string `json:"effort"`
+					} `json:"reasoning"`
+				}
+				if err := json.Unmarshal(s.mock.lastBody(), &upstream); err != nil {
+					t.Fatal(err)
+				}
+				return code, upstream.Model, upstream.Reasoning.Effort
+			}
+			oldCode, oldModel, oldEffort := sent("gpt-6.2-astra")
+			newCode, newModel, newEffort := sent("gpt-6.3-astra")
+			if newCode != oldCode {
+				t.Errorf("at %s, 6.3 answered %d but 6.2 answered %d", effort, newCode, oldCode)
+				continue
+			}
+			if oldCode != 200 {
+				if effort != "ultra" {
+					t.Errorf("at %s, both answered %d, want 200", effort, oldCode)
+				}
+				continue
+			}
+			if oldModel != "gpt-6.2-astra" || newModel != "gpt-6.3-astra" {
+				t.Errorf("at %s, OpenAI was asked for %s and %s", effort, oldModel, newModel)
+			}
+			if newEffort != oldEffort {
+				t.Errorf("at %s, 6.3 sent effort %q but 6.2 sent %q", effort, newEffort, oldEffort)
+			}
 		}
 	})
 
