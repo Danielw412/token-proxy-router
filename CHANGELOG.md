@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.14
+
+### Added
+
+- GPT-6.3 Astra for Codex Plus, Pro and Business accounts, from OpenAI's Codex model catalog
+  (openai/codex#67276). It comes first in Codex's model picker. Codex needs version 0.177.0 or
+  later to list it, and an open Codex session must restart to reload its picker. Upstream's
+  catalogs do not list it yet; TPR's copy steps aside once they do.
+- Codex's new persistent mode is not offered through the hub yet. The hub's catalog passes only
+  the reasoning levels upstream supports, as it does for every model.
+
 ## v1.0.13
 
 ### Added
