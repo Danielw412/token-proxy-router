@@ -79,6 +79,21 @@ func TestRegistryServesBundledCodexModels(t *testing.T) {
 			}
 		}
 	}
+	freeAdditions := map[string]bool{}
+	for _, entry := range ojson.GetBytes(catalog.WithModels([]byte(`{"codex-free":[{"id":"x"}]}`)), "codex-free").Array() {
+		freeAdditions[entry.Get("id").String()] = true
+	}
+	for _, entry := range ojson.GetBytes(catalog.WithModels([]byte(`{"codex-pro":[{"id":"x"}]}`)), "codex-pro").Array() {
+		id := entry.Get("id").String()
+		if id == "x" || freeAdditions[id] {
+			continue
+		}
+		for _, m := range registry.GetCodexFreeModels() {
+			if m != nil && m.ID == id {
+				t.Errorf("free tier lists %s, which was added only to paid tiers", id)
+			}
+		}
+	}
 	for _, entry := range ojson.GetBytes(catalog.WithCodexClientModels([]byte(`{"models":[{"slug":"x"}]}`)), "models").Array() {
 		if slug := entry.Get("slug").String(); slug != "x" && !listed[slug] {
 			t.Errorf("Codex client catalog is missing %s", slug)
