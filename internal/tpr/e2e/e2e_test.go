@@ -637,9 +637,9 @@ func TestEndToEnd(t *testing.T) {
 		if first != "gpt-6.3-astra" {
 			t.Errorf("Codex's picker starts with %s, want gpt-6.3-astra", first)
 		}
-		// 6.3 offers what 6.2 offers. Its "persistent" level stays out until the
-		// hub's catalog allows it, as for every other model.
-		if got, want := listed["gpt-6.3-astra"].efforts(), listed["gpt-6.2-astra"].efforts(); got != want {
+		// 6.3 offers what 6.2 offers, plus the "persistent" mode that upstream's
+		// catalog lists for 6.3 since v8.1.23.
+		if got, want := listed["gpt-6.3-astra"].efforts(), listed["gpt-6.2-astra"].efforts()+",persistent"; got != want {
 			t.Errorf("gpt-6.3-astra reasoning levels = %s, gpt-6.2-astra has %s", got, want)
 		}
 		if _, found := listed[modelA]; found {
