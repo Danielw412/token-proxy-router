@@ -91,6 +91,7 @@ lacks. Once upstream lists a model, upstream's entry wins, and the addition can 
 | `sdk/api/handlers/openai/openai_handlers.go` | Three lines in `OpenAIModels` call `h.writeCachedCodexClientModels` for `?client_version=` requests before falling back to upstream's uncached path. |
 | `sdk/api/handlers/openai/tpr_codex_cache.go` | New file. Serves cached compact and pre-compressed Codex catalogs from `internal/tpr/catalog`. Plugin interceptors, model-detail lookups and Pi's live Decisions capability listing use the upstream path. |
 | `sdk/api/handlers/openai/tpr_codex_picker_test.go` | Checks the filter with the switch on and Pi's live Decisions capability listing. |
+| `internal/registry/models/codex_client_models.json` | Since v8.1.23, `gpt-5.5` lists only `text` and `image` input, as upstream's own `TestEmbeddedCodexClientModelsCatalogOmitsAudioForGPT62SolAndGPT55` expects (upstream issue #9025). Take upstream's file in a conflict, and drop this row once upstream's catalog passes its test again. The release workflow replaces the file with the remote catalog anyway. |
 
 After a merge, check that these three functions are still the only places that store a
 catalog. `TestRefreshedUpstreamCatalogKeepsBundledModels` fails if the refresh path stops
