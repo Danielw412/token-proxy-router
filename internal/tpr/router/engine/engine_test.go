@@ -663,3 +663,45 @@ func TestDrainOrderFollowsTheRanking(t *testing.T) {
 		t.Fatalf("the current account drains first: order = %v", got)
 	}
 }
+
+func TestAccountLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name                string
+		shortUsed, longUsed float64
+		reset               time.Duration
+	}{
+		{"short", 90, 30, time.Hour},
+		{"weekly", 20, 95, 24 * time.Hour},
+		{"both", 91, 96, 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, clock := newTestEngine(t, func(s *Settings) {
+				s.AccountLimits = map[string]AccountLimit{accA: {Short: 10, Long: 5}}
+			})
+			// Missing data alone must never exclude the account.
+			mustRoute(t, pickFor(t, e, nil, accA), accA)
+			quota(e, accA, 89, 94, time.Hour, 24*time.Hour)
+			mustRoute(t, pickFor(t, e, session("warm"), accA), accA)
+			quota(e, accA, tc.shortUsed, tc.longUsed, time.Hour, 24*time.Hour)
+			if !e.AtLimit(accA) {
+				t.Fatal("limit did not engage")
+			}
+			if r := pickFor(t, e, session("warm"), accA); !r.Reject || r.RejectCode != "quota_router_no_account" {
+				t.Fatalf("lenient fallback bypassed limit: %+v", r)
+			}
+			mustRoute(t, pickFor(t, e, session("warm"), accA, accB), accB)
+			if err := e.Pin(accA); err != nil {
+				t.Fatal(err)
+			}
+			mustRoute(t, pickFor(t, e, nil, accA, accB), accB)
+			s, _ := e.Settings()
+			s.ManualFallback = FallbackStrict
+			e.Configure(s, nil)
+			if r := pickFor(t, e, nil); !r.Reject || r.RejectCode != "quota_router_pinned_unavailable" {
+				t.Fatalf("strict pin: %+v", r)
+			}
+			clock.add(tc.reset)
+			mustRoute(t, pickFor(t, e, nil), accA)
+		})
+	}
+}

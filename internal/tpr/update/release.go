@@ -38,8 +38,8 @@ const (
 
 // Version metadata stamped into release builds by the Makefile and release workflow.
 var (
-	UpstreamVersion = "v8.1.23"
-	PanelVersion    = "v1.28.3"
+	UpstreamVersion = "v8.1.27"
+	PanelVersion    = "v1.29.7"
 )
 
 // ErrRateLimited means GitHub refused the check for now.

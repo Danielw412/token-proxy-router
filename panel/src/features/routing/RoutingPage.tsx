@@ -100,8 +100,9 @@ export function RoutingPage({ embedded = false }: { embedded?: boolean } = {}) {
   const loadModels = useCallback((next: RoutingBoard, requestId: number) => {
     const isCurrent = () => requestId === requestRef.current;
     const known = catalogRef.current;
-    const channels = neededChannels(next).filter((channel) => !(channel in known.channels));
-    const credentials = neededCredentialModels(next).filter((name) => !(name in known.credentials));
+    // Each board load retries failed lookups (null), but keeps successful empty lists.
+    const channels = neededChannels(next).filter((channel) => known.channels[channel] == null);
+    const credentials = neededCredentialModels(next).filter((name) => known.credentials[name] == null);
     const total = channels.length + credentials.length;
     if (total === 0) {
       setModelProgress(null);
@@ -133,6 +134,8 @@ export function RoutingPage({ embedded = false }: { embedded?: boolean } = {}) {
       return;
     }
     setLoading(true);
+    setWeightOpen(false);
+    setReviewOpen(false);
     setError(null);
     try {
       const [config, files] = await Promise.all([fetchConfig(true), routingApi.listCredentials()]);
@@ -329,7 +332,7 @@ export function RoutingPage({ embedded = false }: { embedded?: boolean } = {}) {
   );
 
   const renderBody = () => {
-    if (loading && !board) {
+    if (loading) {
       return (
         <div className={styles.skeletons} aria-busy="true" aria-label={t('routing.loading')}>
           {[0, 1, 2].map((index) => (
@@ -391,7 +394,7 @@ export function RoutingPage({ embedded = false }: { embedded?: boolean } = {}) {
       {renderBody()}
 
       <RoutingSaveBar
-        visible={isCurrentLayer && dirty}
+        visible={isCurrentLayer && !loading && dirty}
         count={plan?.changes.length ?? 0}
         saving={saving}
         saveDisabled={!connected}
@@ -400,7 +403,7 @@ export function RoutingPage({ embedded = false }: { embedded?: boolean } = {}) {
         layoutRef={layoutRef}
       />
 
-      {plan ? (
+      {!loading && plan ? (
         <ChangeReviewDialog
           open={reviewOpen}
           changes={plan.changes}
@@ -411,7 +414,7 @@ export function RoutingPage({ embedded = false }: { embedded?: boolean } = {}) {
         />
       ) : null}
 
-      {weightEdit && draft ? (
+      {!loading && weightEdit && draft ? (
         <WeightDialog
           key={weightEdit.session}
           open={weightOpen}

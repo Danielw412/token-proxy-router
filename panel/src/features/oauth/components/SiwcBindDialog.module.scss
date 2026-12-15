@@ -87,7 +87,7 @@
     position: absolute;
     inset: 3px;
     border-radius: 50%;
-    background: var(--text-primary);
+    background: var(--primary-color);
     opacity: 0;
     transform: scale(0.5);
     transition:
@@ -97,7 +97,7 @@
 }
 
 .option[data-checked] .radio {
-  border-color: var(--text-primary);
+  border-color: var(--primary-color);
 
   &::after {
     opacity: 1;
@@ -145,7 +145,7 @@
   }
 
   .option[data-checked]:hover .radio {
-    border-color: var(--text-primary);
+    border-color: var(--primary-color);
   }
 }
 

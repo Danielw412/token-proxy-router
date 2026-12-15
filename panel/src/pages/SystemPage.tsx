@@ -19,7 +19,7 @@ import {
 import { formatDuration, formatWhen } from '@/features/quota/chart/chartModel';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useTprResource } from '@/hooks/useTprResource';
-import { useApiKeysForModels } from '@/hooks/useApiKeysForModels';
+import { useApiKeyForModels } from '@/hooks/useApiKeysForModels';
 import { tprApi, type TprTailscale } from '@/services/api/tpr';
 import { useAuthStore, useModelsStore, useNotificationStore } from '@/stores';
 import { STORAGE_KEY_AUTH } from '@/utils/constants';
@@ -622,11 +622,11 @@ function ModelsList() {
   const loading = useModelsStore((state) => state.loading);
   const error = useModelsStore((state) => state.error);
   const fetchModels = useModelsStore((state) => state.fetchModels);
-  const resolveKeys = useApiKeysForModels();
+  const resolveKey = useApiKeyForModels();
 
   useEffect(() => {
-    void resolveKeys()
-      .then((keys) => fetchModels(apiBase, keys[0]))
+    void resolveKey()
+      .then((key) => fetchModels(apiBase, key))
       .catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiBase]);

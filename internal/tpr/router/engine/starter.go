@@ -375,7 +375,7 @@ func (e *Engine) staggerMembers(now time.Time) []string {
 	var ids []string
 	for _, id := range e.startOrder() {
 		a := e.st.Accounts[id]
-		if a == nil || a.authIndex == "" || e.settings.Role(id) == RoleOff || !e.hostOK(id, now) {
+		if a == nil || a.authIndex == "" || e.settings.Role(id) == RoleOff || e.atLimit(id, now) || !e.hostOK(id, now) {
 			continue
 		}
 		if a.BlockedUntil.After(now.Add(shortWindow)) || weeklyOut(a, now) {

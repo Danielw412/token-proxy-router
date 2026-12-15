@@ -1,3 +1,4 @@
+import iconCopilot from '@/assets/icons/copilot.svg';
 import type { BuiltInOAuthProvider } from '@/services/api';
 import { getPluginTitle, resolvePluginAssetURL } from '@/features/plugins/pluginResources';
 import type { PluginListEntry } from '@/types';
@@ -58,6 +59,14 @@ export const OAUTH_PROVIDERS: BuiltInOAuthProviderCard[] = [
     titleKey: 'auth_login.codex_oauth_title',
     icon: iconCodex,
     flow: 'browser',
+  },
+  {
+    kind: 'builtin',
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    titleKey: 'auth_login.copilot_oauth_title',
+    icon: iconCopilot,
+    flow: 'device',
   },
   {
     kind: 'builtin',

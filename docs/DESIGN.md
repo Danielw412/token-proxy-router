@@ -29,7 +29,7 @@ has to differ, update this file in the same commit.
    working but sit behind a "More providers" expander.
 7. **Never fail a request because of TPR.** A panic, bad data or missing state in
    router code falls back to the upstream selector. Rejections happen only for
-   explicit user choices (strict pin, every account Off, a pause past its limit).
+   explicit user choices (strict pin, every account Off or at a configured usage limit, a pause past its limit).
 8. **Secrets stay secret.** Tokens, API keys and management keys never appear in
    logs, API responses, errors, fixtures, docs or commits. This repo is public:
    no real emails, auth IDs, hostnames, tailnet names or IPs. Use
@@ -164,7 +164,7 @@ now, and why), `session_count`, `warm_sessions`, `warnings`, `starter`
 are left out unless auto-start is staggering), `picks`, `pick_stats` and `last_poll`. In
 it:
 
-- `accounts[]`: `{id, label, email, plan, role, order, state, detail, active, pinned, disabled, short, long, observed_at, source, stale, blocked_until, poll_error, sessions, warm_sessions, busy_sessions, idle_sessions, last_used, window, window_reset_at, plans, auto_start_at}`. `state` is `ok|low|exhausted|unavailable|unknown|off`. `short` and `long` are `{remaining_percent, estimated, window_minutes, reset_at}`.
+- `accounts[]`: `{id, label, email, plan, role, order, state, detail, active, pinned, disabled, short, long, observed_at, source, stale, blocked_until, poll_error, sessions, warm_sessions, busy_sessions, idle_sessions, last_used, window, window_reset_at, plans, auto_start_at}`. `state` is `ok|low|limited|exhausted|unavailable|unknown|off`. `short` and `long` are `{remaining_percent, estimated, window_minutes, reset_at}`.
 - `sessions[]`: `{id, account, label, last, bound_at, last_seen, requests, state}`, newest first, at most 200. `state` is `busy|warm|cold`.
 - `session_count` and an account's `sessions` count every remembered session, cold ones
   included: a session is kept for 24 hours after its last request. What is running now is
@@ -178,6 +178,14 @@ it:
 `GET` and `PATCH /router/settings` return `{provider, settings, warnings}`. `PATCH`
 takes any settings keys (`docs/routing.md` lists them); out-of-range values are clamped
 and reported in `warnings`, and an unknown key answers 400.
+
+The optional `account_limits` setting maps account IDs to minimum remaining percentages.
+For example, `{"account_limits":{"id":{"short":10,"long":5}}}` reserves 10% of the
+5-hour window and 5% of the weekly window. A patch replaces both values for each
+supplied ID and keeps other IDs. Missing or zero values disable that window, and
+two zeros remove the entry. Each value must be an integer from 0 to 100 or the
+request returns 400. A limited account is temporarily Off for new requests,
+including pins, until every configured window with known quota is above its minimum.
 
 ### Quota history and forecast
 

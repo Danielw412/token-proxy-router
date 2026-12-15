@@ -241,6 +241,7 @@ export interface RouterSettings {
   rank_by: string[];
   reserve_accounts: string[];
   disabled_accounts: string[];
+  account_limits: Record<string, { short: number; long: number }>;
   manual_fallback: string;
   auto_start_windows: boolean;
   stagger_windows: boolean;
@@ -306,7 +307,7 @@ export const normalizeRouterPool = (raw: unknown): RouterPool => {
   const pool = asRecord(raw);
   const settings = asRecord(pool.settings);
   const pause = isRecord(pool.pause) ? pool.pause : null;
-  const routing = asString(pool.routing) || asString(pool.active);
+  const routing = asString(pool.routing) || (pool.routing_note ? '' : asString(pool.active));
   return {
     provider: asString(pool.provider),
     enabled: pool.enabled === undefined ? true : asBool(pool.enabled),
@@ -360,6 +361,12 @@ export const normalizeRouterPool = (raw: unknown): RouterPool => {
       rank_by: strings(settings.rank_by),
       reserve_accounts: strings(settings.reserve_accounts),
       disabled_accounts: strings(settings.disabled_accounts),
+      account_limits: Object.fromEntries(
+        Object.entries(asRecord(settings.account_limits)).map(([id, raw]) => {
+          const limit = asRecord(raw);
+          return [id, { short: asNumber(limit.short) ?? 0, long: asNumber(limit.long) ?? 0 }];
+        })
+      ),
       manual_fallback: asString(settings.manual_fallback) || 'auto',
       auto_start_windows: asBool(settings.auto_start_windows),
       stagger_windows: asBool(settings.stagger_windows),

@@ -41,14 +41,15 @@ type Pool struct {
 	startedAt  time.Time
 	rosterSeen bool
 
-	mu        sync.Mutex
-	cancel    context.CancelFunc
-	done      chan struct{}
-	pollNow   chan struct{}
-	startWake chan struct{}
-	resetWake chan struct{}
-	lastErr   string
-	held      *holder
+	settingsMu sync.Mutex
+	mu         sync.Mutex
+	cancel     context.CancelFunc
+	done       chan struct{}
+	pollNow    chan struct{}
+	startWake  chan struct{}
+	resetWake  chan struct{}
+	lastErr    string
+	held       *holder
 }
 
 // newPool creates a pool and restores its saved settings and state.

@@ -27,6 +27,27 @@ const walk = (dir: string): string[] =>
   });
 
 describe('router state', () => {
+  test('keeps both usage limits on their own account and defaults to no limits', () => {
+    const limits = { a: { short: 10, long: 5 } };
+    const pool = normalizeRouterPool({ settings: { account_limits: limits } });
+    expect(pool.settings.account_limits).toEqual(limits);
+    expect(normalizeRouterPool({}).settings.account_limits).toEqual({});
+  });
+
+  test('the dev pool moves away from a limited account and preserves a strict pin', () => {
+    const now = Date.UTC(2026, 9, 26);
+    const { provider, routing } = routerPools(now).pools[0];
+    const limits = { [routing]: { short: 100, long: 0 } };
+    const read = (strict: boolean) =>
+      normalizeRouterPool(routerPools(now, false, {
+        [provider]: { limits, mode: 'manual', fallback: strict ? 'strict' : 'auto' },
+      }).pools[0]);
+    expect(read(false).accounts[0].state).toBe('limited');
+    expect(read(false).routing).not.toBe(routing);
+    expect(read(true).routing).toBe('');
+    expect(read(true).pinned).toBe(routing);
+  });
+
   test('reads the live engine shape', () => {
     const pool = normalizeRouterPool({
       provider: 'codex',

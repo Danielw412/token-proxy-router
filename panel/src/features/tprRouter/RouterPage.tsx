@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Collapsible } from '@/components/ui/Collapsible';
+import { Modal } from '@/components/ui/Modal';
 import { Select } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
@@ -47,7 +48,7 @@ const ROUTE_AUTO = '__auto__';
 
 const stateTone = (state: string): 'good' | 'warn' | 'bad' | 'neutral' => {
   if (state === 'ok') return 'good';
-  if (state === 'low' || state === 'unknown') return 'warn';
+  if (state === 'limited' || state === 'low' || state === 'unknown') return 'warn';
   if (state === 'exhausted' || state === 'unavailable') return 'bad';
   return 'neutral';
 };
@@ -408,6 +409,8 @@ function AccountRow({
 }) {
   const { t } = useTranslation();
   const provider = pool.provider;
+  const [editing, setEditing] = useState(false);
+  const limit = pool.settings.account_limits[account.id];
   const window = (value: number | null | undefined, resetAt: string | null | undefined, label: string) => (
     <div className={styles.window}>
       <div className={styles.windowTop}>
@@ -472,30 +475,95 @@ function AccountRow({
         <Button
           variant="secondary"
           size="sm"
-          disabled={busy || account.active || account.role === 'off'}
+          disabled={busy || account.active || account.role === 'off' || account.state === 'limited'}
           onClick={() => void act(() => tprApi.routerSelect(provider, account.id))}
         >
           {t('tpr.router.use_now')}
         </Button>
-        {account.pinned ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => void act(() => tprApi.routerSetMode(provider, 'auto'))}
-          >
-            {t('tpr.router.unpin')}
-          </Button>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy || account.role === 'off'}
-            onClick={() => void act(() => tprApi.routerSetMode(provider, 'manual', account.id))}
-          >
-            {t('tpr.router.pin')}
-          </Button>
-        )}
+        <Select
+          size="sm"
+          fullWidth={false}
+          dropdownMinWidth={185}
+          value=""
+          placeholder={t('tpr.router.more')}
+          ariaLabel={t('tpr.router.more_for', { account: account.label })}
+          disabled={busy}
+          options={[
+            { value: 'limits', label: t('tpr.router.limits') },
+            ...(account.pinned || account.role !== 'off'
+              ? [{ value: 'pin', label: t(account.pinned ? 'tpr.router.unpin' : 'tpr.router.pin') }]
+              : []),
+          ]}
+          onChange={(action) => {
+            if (action === 'limits') setEditing(true);
+            else
+              void act(() =>
+                account.pinned
+                  ? tprApi.routerSetMode(provider, 'auto')
+                  : tprApi.routerSetMode(provider, 'manual', account.id)
+              );
+          }}
+        />
+        <Modal
+          open={editing}
+          title={t('tpr.router.limits')}
+          width={420}
+          closeDisabled={busy}
+          onClose={() => setEditing(false)}
+        >
+          {editing && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                const short = Number(data.get('short'));
+                const long = Number(data.get('long'));
+                void act(async () => {
+                  await tprApi.routerPatchSettings(provider, {
+                    account_limits: { [account.id]: { short, long } },
+                  });
+                  setEditing(false);
+                }, t('tpr.router.limits_saved'));
+              }}
+            >
+              <PrivateEmail value={account.email} fallback={account.label} />
+              <p className={styles.fieldHint}>{t('tpr.router.limits_hint')}</p>
+              {(['short', 'long'] as const).map((key) => (
+                <label key={key} className={styles.field}>
+                  {t(key === 'short' ? 'tpr.router.keep_short' : 'tpr.router.keep_long')}
+                  <span>
+                    <input
+                      type="number"
+                      name={key}
+                      min={0}
+                      max={100}
+                      step={1}
+                      required
+                      className={`input ${styles.number}`}
+                      defaultValue={limit?.[key] ?? 0}
+                      disabled={busy}
+                    />{' '}
+                    %
+                  </span>
+                </label>
+              ))}
+              <p className={styles.fieldHint}>{t('tpr.router.limits_note')}</p>
+              <div className={styles.accountActions}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setEditing(false)}
+                >
+                  {t('common.cancel')}
+                </Button>
+                <Button type="submit" loading={busy}>
+                  {t('common.save')}
+                </Button>
+              </div>
+            </form>
+          )}
+        </Modal>
       </div>
     </li>
   );

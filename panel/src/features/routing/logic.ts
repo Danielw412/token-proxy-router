@@ -37,7 +37,12 @@ export const ROUTING_WEIGHT_MAX = 1_000_000;
 export function tiersFromMembers(members: readonly RoutingMember[]): RoutingTier[] {
   const byPriority = new Map<number, RoutingMember[]>();
   for (const member of members) {
-    byPriority.set(member.priority, [...(byPriority.get(member.priority) ?? []), member]);
+    let list = byPriority.get(member.priority);
+    if (!list) {
+      list = [];
+      byPriority.set(member.priority, list);
+    }
+    list.push(member);
   }
   return [...byPriority.entries()]
     .sort(([left], [right]) => right - left)
@@ -292,11 +297,10 @@ export function buildRoutingPlan(board: RoutingBoard, draft: RoutingDraft): Rout
       changes.push({ kind: 'priority', memberKey: member.key, from: member.priority, to: next });
     }
     const draftWeights = draft.weights[member.key] ?? [];
-    let weightChanged = false;
     member.weights.forEach((slot, index) => {
       const to = draftWeights[index] ?? null;
       if (to !== slot.weight) {
-        weightChanged = true;
+        (weights[member.key] ??= {})[index] = to;
         changes.push({
           kind: 'weight',
           memberKey: member.key,
@@ -306,9 +310,6 @@ export function buildRoutingPlan(board: RoutingBoard, draft: RoutingDraft): Rout
         });
       }
     });
-    if (weightChanged) {
-      weights[member.key] = member.weights.map((_, index) => draftWeights[index] ?? null);
-    }
   }
   const settings: Partial<RoutingSettings> = {};
   for (const field of SETTING_FIELDS) {
@@ -370,7 +371,8 @@ export function memberServesModel(
 export function collectModelOptions(board: RoutingBoard, catalog: RoutingModelCatalog): string[] {
   const options = new Map<string, string>();
   const add = (id: string) => {
-    if (!options.has(id.toLowerCase())) options.set(id.toLowerCase(), id);
+    const key = id.toLowerCase();
+    if (!options.has(key)) options.set(key, id);
   };
   for (const member of board.members) {
     if (member.disabled) continue;
@@ -453,19 +455,22 @@ export function resolveRoute(
       const member = byKey.get(key);
       if (!member) return [];
       let state: RouteMemberState;
-      const models = model ? memberModels(member, catalog) : [];
-      if (member.disabled) state = 'disabled';
-      else if (model && models === null) state = 'unknown';
-      else if (model && !memberServesModel(member, models ?? [], model, board.forceModelPrefix)) {
-        state = 'ineligible';
-      } else if (activeCooldownSeconds(member, model, nowMs) > 0) state = 'cooling';
-      else if (member.unavailable && !member.cooldowns?.records) state = 'blocked';
-      else {
-        const value = memberUnits(member, draft.weights[key] ?? [], strategy);
-        if (value > 0) {
-          units.set(key, value);
-          state = 'serving';
-        } else state = 'excluded';
+      if (member.disabled) {
+        state = 'disabled';
+      } else {
+        const models = model ? memberModels(member, catalog) : [];
+        if (model && models === null) state = 'unknown';
+        else if (model && !memberServesModel(member, models ?? [], model, board.forceModelPrefix)) {
+          state = 'ineligible';
+        } else if (activeCooldownSeconds(member, model, nowMs) > 0) state = 'cooling';
+        else if (member.unavailable && !member.cooldowns?.records) state = 'blocked';
+        else {
+          const value = memberUnits(member, draft.weights[key] ?? [], strategy);
+          if (value > 0) {
+            units.set(key, value);
+            state = 'serving';
+          } else state = 'excluded';
+        }
       }
       return [{ key, state, share: null }];
     });

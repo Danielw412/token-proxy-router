@@ -302,14 +302,29 @@ export const accountHistory = (id: string, now: number, from: number, to: number
 export const routerPools = (now: number, zero = false, mutable?: RouterMutable) => {
   const makePool = (provider: 'claude' | 'codex', seeds: AccountSeed[]) => {
     const state = mutable?.[provider];
-    const routing = state?.active ?? seeds[0]?.id ?? '';
+    const selected = state?.active ?? seeds[0]?.id ?? '';
     const mode = state?.mode ?? 'auto';
     const fiveHour = fiveHourWindows(provider, seeds, now);
     const reserve = state?.reserve ?? (seeds.length ? [seeds[seeds.length - 1].id] : []);
     const disabled = state?.disabled ?? [];
+    const limitedIds = new Set(
+      seeds.filter((seed, index) => {
+        const limit = state?.limits?.[seed.id];
+        return limit && (
+          (limit.short > 0 && fiveHour[index].remaining <= limit.short) ||
+          (limit.long > 0 && seed.remaining <= limit.long)
+        );
+      }).map((seed) => seed.id)
+    );
+    const routing = !limitedIds.has(selected)
+      ? selected
+      : mode === 'manual' && state?.fallback === 'strict'
+        ? ''
+        : seeds.find(({ id }) => !limitedIds.has(id) && !disabled.includes(id))?.id ?? '';
     const accounts = seeds.map((seed, index) => {
       const short = fiveHour[index].remaining;
       const off = disabled.includes(seed.id);
+      const limited = limitedIds.has(seed.id);
       return {
         id: seed.id,
         label: seed.label,
@@ -317,10 +332,10 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
         plan: seed.plan,
         role: off ? 'off' : reserve.includes(seed.id) ? 'reserve' : 'normal',
         order: index,
-        state: off ? 'off' : seed.remaining < 10 ? 'low' : 'ok',
+        state: off ? 'off' : limited ? 'limited' : seed.remaining < 10 ? 'low' : 'ok',
         detail: off ? 'Excluded from automatic routing' : '',
         active: seed.id === routing,
-        pinned: mode === 'manual' && seed.id === routing,
+        pinned: mode === 'manual' && seed.id === selected,
         short: { remaining_percent: short, window_minutes: 300, reset_at: fiveHour[index].resetAt },
         long: { remaining_percent: seed.remaining, window_minutes: 10080, reset_at: iso(now + seed.resetInHours * HOUR) },
         observed_at: iso(now - 3 * 60_000),
@@ -339,7 +354,7 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
       enabled: true,
       now: iso(now),
       mode,
-      pinned: mode === 'manual' ? routing : undefined,
+      pinned: mode === 'manual' ? selected : undefined,
       active: routing,
       active_reason:
         state?.reason ??
@@ -347,7 +362,7 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
           ? 'Most weekly quota left, and its 5-hour window is open.'
           : 'Keeps conversations on the account that started them.'),
       routing,
-      routing_note:
+      routing_note: limitedIds.has(selected) ? 'Account usage limit reached' :
         state?.reason ??
         (provider === 'claude'
           ? 'Most weekly quota left, and its 5-hour window is open.'
@@ -374,6 +389,7 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
         account_order: seeds.map((seed) => seed.id),
         reserve_accounts: reserve,
         disabled_accounts: disabled,
+        account_limits: state?.limits ?? {},
         manual_fallback: state?.fallback ?? 'auto',
         quota_poll_minutes: 5,
         stale_after_minutes: 30,
@@ -447,6 +463,7 @@ export type RouterMutable = Record<
     fallback?: string;
     reserve?: string[];
     disabled?: string[];
+    limits?: Record<string, { short: number; long: number }>;
     plans?: Array<{ id: string; account: string; at: string; daily: boolean; source: string }>;
   }
 >;

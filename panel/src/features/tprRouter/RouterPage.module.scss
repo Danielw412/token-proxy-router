@@ -77,7 +77,7 @@
 
 .accountHead {
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr) 124px 148px;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr) 124px 168px;
   gap: 18px;
   padding: 0 0 8px;
   border-bottom: 1px solid var(--border-color);
@@ -92,7 +92,7 @@
 
 .account {
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr) 124px 148px;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(120px, 1fr) minmax(120px, 1fr) 124px 168px;
   align-items: center;
   gap: 18px;
   padding: 11px 0;
@@ -166,6 +166,8 @@
 
 .accountActions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
 }

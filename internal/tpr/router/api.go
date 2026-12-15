@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -277,9 +278,19 @@ func orEmpty(in []string) []string {
 }
 
 func handlePatchSettings(c *gin.Context, p *Pool) {
+	p.settingsMu.Lock()
+	defer p.settingsMu.Unlock()
 	settings, _ := p.Engine.Settings()
+	// JSON merges map entries. Never mutate live settings during a partial or failed patch.
+	settings.AccountLimits = maps.Clone(settings.AccountLimits)
 	if !decodeBody(c, &settings) {
 		return
+	}
+	for id, limit := range settings.AccountLimits {
+		if strings.TrimSpace(id) == "" || !limit.Valid() {
+			jsonError(c, http.StatusBadRequest, "account limits require an account and percentages from 0 to 100")
+			return
+		}
 	}
 	normalized, warnings := settings.NormalizeFor(p.provider, nil)
 	if p.persist {

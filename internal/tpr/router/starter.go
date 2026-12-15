@@ -89,6 +89,10 @@ func (p *Pool) startWindow(ctx context.Context, plan engine.StartPlan) engine.St
 		r.Status, r.ResetAt = engine.StartRunning, reset
 		return r
 	}
+	if p.Engine.AtLimit(plan.Account) {
+		r.Status, r.Detail = engine.StartFailed, "account usage limit reached"
+		return r
+	}
 	r.ShortBefore, r.LongBefore = p.Engine.UsedPercents(plan.Account)
 
 	// A fresh random ID per start, used as the upstream session and cache key.
