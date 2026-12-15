@@ -27,6 +27,9 @@ export function SectionConnectivity({
 }: ConfigSectionProps) {
   const { t } = useTranslation();
   const fieldProps = { values, disabled, onChange };
+  const maxRequestBodyBytesError = getValidationMessage(t, validationErrors?.maxRequestBodyBytes);
+  // 空 / <=0 即不限制（后端语义）：输入框内标「已禁用」，校验出错时让位给错误信息。
+  const isMaxRequestBodyOff = !maxRequestBodyBytesError && Number(values.maxRequestBodyBytes) <= 0;
 
   return (
     <SectionCard
@@ -53,6 +56,15 @@ export function SectionConnectivity({
 
       <SettingList>
         <TextSetting
+          fieldId="serverId"
+          label={t('config_management.visual.serverExtras.serverId.label')}
+          description={t('config_management.visual.serverExtras.serverId.hint')}
+          value={values.serverId}
+          onChange={(serverId) => onChange({ serverId })}
+          disabled={disabled}
+          error={getValidationMessage(t, validationErrors?.serverId)}
+        />
+        <TextSetting
           fieldId="githubToken"
           label={t('config_management.visual.sections.server.github_token')}
           description={t('config_management.visual.sections.server.github_token_hint')}
@@ -61,6 +73,23 @@ export function SectionConnectivity({
           value={values.githubToken}
           onChange={(githubToken) => onChange({ githubToken })}
           disabled={disabled}
+        />
+        <TextSetting
+          fieldId="maxRequestBodyBytes"
+          size="sm"
+          label={t('config_management.visual.additions.maxRequestBodyBytes.label')}
+          description={t('config_management.visual.additions.maxRequestBodyBytes.hint')}
+          type="number"
+          placeholder="0"
+          value={values.maxRequestBodyBytes}
+          onChange={(maxRequestBodyBytes) => onChange({ maxRequestBodyBytes })}
+          disabled={disabled}
+          error={maxRequestBodyBytesError}
+          adornment={
+            isMaxRequestBodyOff
+              ? t('config_management.visual.sections.streaming.disabled')
+              : undefined
+          }
         />
         <BlockSetting
           fieldId="trustedProxies"

@@ -1,4 +1,12 @@
 {
+  "recovery": {
+    "sign_in": "다시 로그인",
+    "sign_in_required": "로그인 필요",
+    "expired_sign_in_required": "만료됨: 다시 로그인하세요",
+    "wrongCallback": "이번 로그인 시도의 콜백 URL을 붙여 넣으세요.",
+    "sign_in_hint": "여기에서 같은 계정으로 로그인하세요. 다른 기기나 클라이언트에서 로그인해도 이 프록시의 자격 증명은 갱신되지 않습니다.",
+    "signed_in": "다시 로그인됨"
+  },
   "common": {
     "login": "로그인",
     "logout": "로그아웃",
@@ -112,7 +120,7 @@
     "plugins": "플러그인",
     "config_management": "설정 패널",
     "logs": "로그 뷰어",
-    "system_info": "관리 센터 정보"
+    "system_info": "시스템 정보"
   },
   "nav_groups": {
     "operate": "운영",
@@ -128,7 +136,7 @@
     "auth_files": "인증 파일 및 자격 증명",
     "oauth": "OAuth 권한 부여",
     "routing": "우선순위 계층과 장애 조치",
-    "quota_management": "API 키 및 한도",
+    "quota_management": "OAuth 자격 증명 할당량",
     "plugins": "설치, 업데이트 및 설정",
     "logs": "요청 추적",
     "config_management": "게이트웨이 설정",
@@ -285,7 +293,7 @@
     "manual_refresh_requested": "\"{{name}}\" 자격 증명 새로 고침을 요청했습니다",
     "manual_refresh_failed": "\"{{name}}\" 자격 증명 새로 고침 요청에 실패했습니다: {{message}}",
     "delete_button": "삭제",
-    "delete_confirm": "정말 다음 파일을 삭제하시겠습니까:",
+    "delete_confirm": "\"{{name}}\"을(를) 삭제하시겠습니까? 삭제 후에는 복구할 수 없습니다.",
     "delete_all_confirm": "모든 인증 파일을 삭제하시겠습니까? 이 작업은 취소할 수 없습니다!",
     "delete_filtered_confirm": "모든 {{type}} 인증 파일을 삭제하시겠습니까? 이 작업은 취소할 수 없습니다!",
     "delete_problem_button": "문제 파일 삭제",
@@ -337,9 +345,11 @@
     "filter_aistudio": "AIStudio",
     "filter_claude": "Claude",
     "filter_codex": "Codex",
+    "filter_copilot": "GitHub Copilot",
     "filter_meta": "Muse (Meta)",
     "filter_devin": "Devin",
     "filter_antigravity": "Antigravity",
+    "filter_google-ultra": "Google(SIWG)",
     "filter_xai": "xAI",
     "filter_iflow": "iFlow",
     "filter_vertex": "Vertex",
@@ -360,6 +370,7 @@
     "status_disabled_success": "\"{{name}}\"을(를) 비활성화했습니다",
     "batch_status_success": "{{count}}개 파일을 성공적으로 업데이트했습니다",
     "batch_status_partial": "{{success}}개 성공, {{failed}}개 실패",
+    "batch_delete_result": "삭제됨: {{success}}개. 삭제되지 않음: {{failed}}개.",
     "batch_delete_title": "선택한 파일 삭제",
     "batch_delete_confirm": "{{count}}개 파일을 삭제하시겠습니까?",
     "batch_selected": "{{count}}개 선택됨",
@@ -441,10 +452,11 @@
     "plan_ultra_lite": "Ultra Lite"
   },
   "antigravity_quota": {
+    "verify_account": "계속하려면 계정을 인증하세요.",
     "title": "Antigravity 할당량",
     "empty_title": "Antigravity 인증 파일 없음",
     "empty_desc": "남은 할당량을 확인하려면 Antigravity 자격 증명을 업로드하세요.",
-    "idle": "할당량을 새로 고치려면 여기를 클릭하세요",
+    "idle": "할당량 조회",
     "loading": "할당량 불러오는 중...",
     "load_failed": "할당량 불러오기 실패: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다",
@@ -469,10 +481,17 @@
     "refresh_button": "할당량 새로 고침",
     "fetch_all": "전체 가져오기"
   },
+  "google_ultra_quota": {
+    "empty_title": "Google(SIWG) OAuth 인증 파일 없음",
+    "empty_desc": "할당량을 확인하려면 Google(SIWG) OAuth로 로그인하세요.",
+    "idle": "할당량 조회",
+    "loading": "할당량 불러오는 중...",
+    "load_failed": "할당량 불러오기 실패: {{message}}"
+  },
   "plugin_quota": {
     "empty_title": "플러그인 인증 파일 없음",
     "empty_desc": "남은 할당량을 확인하려면 플러그인 계정을 연결하세요.",
-    "idle": "할당량을 새로 고치려면 여기를 클릭하세요",
+    "idle": "할당량 조회",
     "loading": "할당량 불러오는 중...",
     "load_failed": "할당량 불러오기 실패: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다",
@@ -486,7 +505,7 @@
     "title": "Claude 할당량",
     "empty_title": "Claude OAuth 인증 파일 없음",
     "empty_desc": "할당량을 확인하려면 Claude OAuth로 로그인하세요.",
-    "idle": "할당량을 새로 고치려면 여기를 클릭하세요",
+    "idle": "할당량 조회",
     "loading": "할당량 불러오는 중...",
     "load_failed": "할당량 불러오기 실패: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다",
@@ -526,7 +545,7 @@
     "title": "Codex 할당량",
     "empty_title": "Codex 인증 파일 없음",
     "empty_desc": "할당량을 확인하려면 Codex 자격 증명을 업로드하세요.",
-    "idle": "할당량을 새로 고치려면 여기를 클릭하세요",
+    "idle": "할당량 조회",
     "loading": "할당량 불러오는 중...",
     "load_failed": "할당량 불러오기 실패: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다",
@@ -550,14 +569,17 @@
     "credit_unlimited": "무제한",
     "reset_credits_label": "수동 초기화 횟수",
     "reset_credits_expiry_label": "수동 초기화 만료 시각 ({{timezone}})",
+    "reset_credit_select": "수동 초기화 선택",
+    "reset_credit_hint": "선택한 수동 초기화를 소모하여 \"{{name}}\"의 Codex 할당량을 초기화합니다. 만료 시각은 현지 시간 기준입니다.",
+    "reset_credit_unavailable": "수동 초기화를 사용할 수 없습니다. 할당량을 새로 고친 후 다시 시도하세요.",
     "reset_credit_number": "초기화 {{index}}",
     "reset_credits_expiry_failed": "수동 초기화 만료 시간을 불러오지 못했습니다: {{message}}",
     "reset_credits_invalid_payload": "수동 초기화 만료 시간 응답이 올바르지 않습니다.",
     "reset_button": "할당량 초기화",
     "reset_confirm_title": "Codex 할당량 초기화",
-    "reset_confirm_message": "수동 초기화 1회를 소모하여 \"{{name}}\"의 Codex 할당량을 초기화합니다. 계속하시겠습니까?",
     "reset_confirm_button": "할당량 초기화",
     "reset_not_confirmed": "할당량 초기화가 확인되지 않았습니다. 할당량을 새로 고친 후 다시 시도하세요.",
+    "reset_refresh_failed": "할당량은 초기화되었지만 최신 잔액을 읽지 못했습니다. 다시 초기화하지 말고 할당량을 새로 고치세요.",
     "reset_cooldown_failed": "할당량은 초기화되었지만 게이트웨이 쿨다운을 해제하지 못했습니다. 기존 연결의 자격 증명 페이지에서 '쿨다운 해제'를 사용하고, 추가로 초기화를 사용하지 마세요.",
     "reset_success": "\"{{name}}\"의 Codex 할당량을 초기화했습니다.",
     "reset_failed": "\"{{name}}\"의 Codex 할당량 초기화 실패: {{message}}",
@@ -610,16 +632,27 @@
     "stale_request": "연결 또는 자격 증명이 변경되었습니다. 다시 시도해 주세요.",
     "empty_data": "Devin에서 사용할 수 있는 할당량 데이터를 반환하지 않았습니다.",
     "loading": "Devin 할당량 조회 중…",
-    "idle": "클릭하여 Devin 할당량 조회",
+    "idle": "할당량 조회",
     "load_failed": "할당량 조회 실패: {{message}}",
     "empty_title": "Devin 자격 증명 없음",
     "empty_desc": "Devin 자격 증명 파일을 업로드하거나 백엔드 CLI로 로그인하여 할당량을 조회하세요."
+  },
+  "copilot_quota": {
+    "title": "GitHub Copilot 할당량",
+    "empty_title": "GitHub Copilot 자격 증명 없음",
+    "empty_desc": "GitHub Copilot OAuth로 로그인하거나 GitHub Copilot 자격 증명 파일을 업로드하여 할당량을 조회하세요.",
+    "idle": "할당량 조회",
+    "loading": "GitHub Copilot 할당량 조회 중…",
+    "load_failed": "할당량 조회 실패: {{message}}",
+    "remaining": "{{percent}}% 남음",
+    "premium": "월간 할당량",
+    "unavailable": "할당량을 확인할 수 없습니다. Copilot 자격 증명을 확인한 후 다시 시도하세요."
   },
   "meta_quota": {
     "title": "Muse (Meta) 할당량",
     "empty_title": "Muse 자격 증명 없음",
     "empty_desc": "Muse OAuth로 로그인하거나 Meta 자격 증명 파일을 업로드하여 할당량을 조회하세요.",
-    "idle": "클릭하여 Muse 할당량 조회",
+    "idle": "할당량 조회",
     "loading": "Muse 할당량 조회 중…",
     "load_failed": "할당량 조회 실패: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다.",
@@ -649,7 +682,7 @@
     "empty_desc": "남은 할당량을 확인하려면 Kimi 자격 증명을 업로드하세요.",
     "domain_unavailable": "Kimi 자격 증명의 도메인을 읽을 수 없습니다. 다운로드 가능한 유효한 인증 파일이 필요합니다.",
     "stale_request": "연결 또는 자격 증명이 변경되었습니다. 다시 시도해 주세요.",
-    "idle": "할당량을 새로 고치려면 여기를 클릭하세요",
+    "idle": "할당량 조회",
     "loading": "할당량 불러오는 중...",
     "load_failed": "할당량을 불러오지 못했습니다: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다.",
@@ -666,7 +699,7 @@
     "title": "Grok 할당량",
     "empty_title": "xAI/Grok 인증 파일 없음",
     "empty_desc": "xAI OAuth로 로그인하여 Grok 할당량을 확인하세요.",
-    "idle": "할당량을 새로 고치려면 여기를 클릭하세요",
+    "idle": "할당량 조회",
     "loading": "할당량 불러오는 중...",
     "load_failed": "할당량을 불러오지 못했습니다: {{message}}",
     "missing_auth_index": "인증 파일에 auth_index가 없습니다.",
@@ -870,6 +903,16 @@
     "anthropic_oauth_status_error": "인증 실패:",
     "anthropic_oauth_start_error": "Anthropic OAuth 시작 실패:",
     "anthropic_oauth_polling_error": "인증 상태 확인 실패:",
+    "google_ultra_config_required": "Google(SIWG) 로그인 전에 클라이언트 ID, 보안 비밀, 버전을 설정하세요.",
+    "google_ultra_oauth_title": "Google(SIWG) OAuth",
+    "google_ultra_oauth_button": "Google(SIWG) 로그인 시작",
+    "google_ultra_open_link": "링크 열기",
+    "google_ultra_copy_link": "링크 복사",
+    "google_ultra_oauth_status_waiting": "인증 대기 중...",
+    "google_ultra_oauth_status_success": "인증에 성공했습니다!",
+    "google_ultra_oauth_status_error": "인증 실패:",
+    "google_ultra_oauth_start_error": "Google(SIWG) OAuth 시작 실패:",
+    "google_ultra_oauth_polling_error": "인증 상태 확인 실패:",
     "antigravity_oauth_title": "Antigravity OAuth",
     "antigravity_oauth_button": "Antigravity 로그인 시작",
     "antigravity_oauth_hint": "Google 계정으로 로그인하세요.",
@@ -880,6 +923,15 @@
     "antigravity_oauth_status_error": "인증 실패:",
     "antigravity_oauth_start_error": "Antigravity OAuth 시작 실패:",
     "antigravity_oauth_polling_error": "인증 상태 확인 실패:",
+    "copilot_oauth_title": "GitHub Copilot OAuth",
+    "copilot_oauth_button": "GitHub Copilot로 로그인",
+    "copilot_open_link": "링크 열기",
+    "copilot_copy_link": "링크 복사",
+    "copilot_oauth_status_waiting": "인증 대기 중...",
+    "copilot_oauth_status_success": "인증에 성공했습니다!",
+    "copilot_oauth_status_error": "인증 실패:",
+    "copilot_oauth_start_error": "GitHub Copilot OAuth 시작 실패:",
+    "copilot_oauth_polling_error": "인증 상태 확인 실패:",
     "meta_oauth_title": "Muse (Meta) OAuth",
     "meta_oauth_button": "Muse로 로그인",
     "meta_open_link": "링크 열기",
@@ -978,6 +1030,8 @@
     "optional_step": "선택",
     "generating_link": "로그인 링크 생성 중…",
     "waiting_background_hint": "창을 닫아도 로그인은 계속됩니다",
+    "config_required_title": "먼저 OAuth 클라이언트를 설정하세요",
+    "go_to_config": "설정으로 이동",
     "restart_login": "다시 시작",
     "login_proxy_toggle": "로그인 프록시",
     "login_proxy_status_invalid": "유효하지 않음",
@@ -1125,6 +1179,8 @@
     "visual_mode_save_blocked": "YAML 구문 오류를 수정하기 전에는 시각 모드에서 저장할 수 없습니다",
     "source_changes_before_visual": "시각 모드로 전환하기 전에 저장되지 않은 소스 수정 사항을 저장하거나 취소하세요.",
     "precise_save_incomplete": "정밀 저장이 완료되지 않았습니다. 일부 변경 사항이 이미 적용되었을 수 있습니다. 초안은 유지됩니다. 다시 저장하여 남은 서버 차이점을 검토하세요.",
+    "unsafe_yaml_structure": "다른 YAML 설정에 영향을 주지 않고는 시각적 편집기에서 {{path}}을(를) 변경할 수 없습니다. 초안은 유지됩니다. 소스 편집기에서 변경하세요.",
+    "sensitive_word_comments": "시각 모드에서 {{path}}을(를) 저장하면 YAML 주석이 삭제됩니다. 초안은 유지됩니다. 소스 편집기로 전환해 주석을 확인하고 함께 저장하세요.",
     "concurrent_list_conflict": "서버 목록 {{path}}이(가) 초안 기준점 이후에 변경되었습니다. 해당 변경 사항을 덮어쓰지 않도록 저장이 차단되었습니다. 초안은 유지됩니다. 수정한 내용을 메모한 후 설정을 다시 로드하여 조정하세요.",
     "precise_save_recovery_required": "저장 결과를 다시 읽어오지 못했습니다. 편집이 일시 중지되었습니다. 다시 저장하여 초안 기준점을 복구하거나 설정을 다시 로드하세요.",
     "visual_mode_latest_yaml_invalid": "서버의 최신 설정에 잘못된 YAML이 포함되어 있습니다. 시각적 변경 사항을 저장하기 전에 소스 모드에서 검토하세요: {{message}}",
@@ -1141,6 +1197,10 @@
     },
     "visual": {
       "serverExtras": {
+        "serverId": {
+          "label": "배포 ID",
+          "hint": "이 배포의 고정 UUID입니다. 빈 값으로 저장하면 새 ID가 생성됩니다."
+        },
         "trustedProxies": {
           "label": "신뢰할 수 있는 프록시",
           "hint": "IP 주소 또는 CIDR입니다. 비워 두면 전달된 헤더를 신뢰하지 않습니다. 모든 주소 범위를 신뢰하면 클라이언트 IP 위조 위험이 있습니다. 백엔드 재시작이 필요합니다."
@@ -1172,18 +1232,24 @@
           "label": "인증 요구 사항 알림",
           "hint": "기본값은 켜짐입니다. 메타데이터만 브로드캐스트하며 실제 API 인증은 변경하지 않습니다."
         },
-        "discoveryAdvertiseManagement": {
-          "label": "관리 서비스 알림",
-          "hint": "기본값은 꺼짐입니다. 관리 서비스가 있음을 알리기만 하며 원격 액세스 권한은 변경하지 않습니다."
-        },
         "discoveryTitle": "LAN 검색",
         "discoveryHint": "멀티캐스트를 지원하는 물리적 인터페이스와 루프백이 아닌 수신 대기 주소가 필요합니다. Docker는 일반적으로 호스트 네트워킹이 필요하며 연결 가능성이 보장되지 않습니다."
       },
       "additions": {
+        "oauthErrorRules": {
+          "label": "OAuth 요청 오류 규칙",
+          "hint": "OAuth 채널별로 업스트림 오류를 순서대로 대조하여 다른 자격 증명으로 재시도할지, 대기 상태로 전환할지 결정합니다.",
+          "channel": "OAuth 채널 (플러그인 채널 입력 가능)"
+        },
         "oauthTitle": "OAuth 공급자 동작",
         "oauthHint": "이 공급자 설정은 OAuth/파일 기반 자격 증명에만 적용되며, API 키 자격 증명에는 적용되지 않습니다.",
         "claudeTitle": "Claude",
         "codexTitle": "Codex",
+        "googleUltraClientId": "클라이언트 ID",
+        "googleUltraClientSecret": "클라이언트 보안 비밀",
+        "googleUltraClientVersion": "클라이언트 버전",
+        "googleUltraClientVersionHint": "x-goog-api-client 및 User-Agent 요청 헤더로 전송되는 클라이언트 식별 버전입니다.",
+        "googleUltraHint": "세 값을 모두 입력해 저장해야 활성화됩니다. 하나라도 비어 있으면 이 제공자의 로그인과 요청을 사용할 수 없습니다.",
         "antigravityTitle": "Antigravity",
         "xaiTitle": "xAI",
         "liveRelayTitle": "Codex Live 미디어 릴레이",
@@ -1263,7 +1329,7 @@
         },
         "antigravityConnectionPoolMaxIdleConnsPerHost": {
           "label": "호스트당 최대 유휴 연결 수",
-          "hint": "자격 증명당 업스트림 호스트별로 유지되는 최대 유휴 연결 수입니다. 기본값: 2, 최대 100. 0은 Go 기본값인 2를 사용하며, 음수 값은 단기 연결로 전환됩니다."
+          "hint": "자격 증명별 업스트림 호스트당 최대 유휴 연결 수입니다. 비워 두면 기본값 2를 사용하며 상한은 100입니다. 0 또는 음수는 단기 연결을 사용합니다."
         },
         "xaiInjectXSearch": {
           "label": "x_search 주입",
@@ -1296,6 +1362,37 @@
         "codexLiveMediaRelayICEServers": {
           "label": "ICE 서버",
           "hint": "stun:, stuns:, turn:, turns: URL을 사용하는 선택적 STUN/TURN 서버입니다. TURN 자격 증명은 JSON 설정 API에서 생략됩니다. 자격 증명을 비밀번호로 입력하고 스크린샷이나 로그에 비밀 정보가 노출되지 않도록 주의하세요."
+        },
+        "routingSessionAffinityRebindOn": {
+          "label": "실패 시 세션 재바인딩",
+          "hint": "세션 어피니티가 활성화된 경우에만 적용됩니다. 모든 실패(기본값): 자격 증명의 모든 실패 시 세션을 대체 자격 증명으로 옮깁니다. 할당량 또는 인증 오류: 일시적 오류는 해당 요청만 전환하고 세션은 원래 자격 증명에 유지되며, 할당량·인증·모델 오류일 때만 옮깁니다. 안 함: 바인딩된 세션은 다른 자격 증명으로 옮기지 않고 오류를 반환합니다.",
+          "any": "모든 실패",
+          "quota": "할당량 또는 인증 오류",
+          "never": "안 함"
+        },
+        "routingSessionAffinityRebindOnModels": {
+          "label": "재바인딩하지 않는 모델",
+          "hint": "목록의 모델은 재바인딩 설정과 관계없이 항상 '안 함'을 사용합니다. 대소문자와 (high) 같은 사고 접미사는 무시하고 비교합니다. 세션 어피니티가 활성화된 경우에만 적용됩니다."
+        },
+        "maxRequestBodyBytes": {
+          "label": "최대 요청 본문 크기(바이트)",
+          "hint": "서버가 허용하는 수신 요청 본문의 최대 크기입니다. 0, 음수 또는 빈 값이면 제한하지 않습니다."
+        },
+        "tlsHandshakeTimeoutSeconds": {
+          "label": "업스트림 TLS 핸드셰이크 시간 제한(초)",
+          "hint": "Claude Code와 Codex/ChatGPT에 쓰이는 내장 업스트림 TLS 클라이언트의 TLS 핸드셰이크만 제한합니다. 연결 수립, 프록시 CONNECT, 이미 수립된 스트림에는 영향을 주지 않습니다. 0, 음수 또는 빈 값이면 사용하지 않습니다."
+        },
+        "sendKeepaliveBeforeFt": {
+          "label": "첫 토큰 전 Keepalive",
+          "hint": "첫 토큰을 기다리는 동안에도 SSE 하트비트를 보냅니다. Keepalive 시간(초)이 0보다 클 때만 적용됩니다."
+        },
+        "modelCatalogs": {
+          "title": "모델 카탈로그 소스",
+          "hint": "각 소스는 http(s) URL 또는 백엔드 호스트의 절대 파일 경로입니다. 비워 두면 기본 카탈로그를 사용합니다.",
+          "general": "일반 카탈로그",
+          "codex": "Codex 카탈로그",
+          "devin": "Devin 카탈로그",
+          "placeholder": "기본값"
         }
       },
       "search": {
@@ -1540,6 +1637,8 @@
         "boolean_false": "false"
       },
       "validation": {
+        "invalid_server_id": "하이픈이 포함된 0이 아닌 UUID를 입력하세요.",
+        "invalid_oauth_error_rules": "“{{channel}}” 채널의 {{number}}번째 규칙에서 상태 코드, 일치 조건 및 동작을 확인하세요.",
         "invalid_trusted_proxies": "각 신뢰할 수 있는 프록시는 유효한 IP 주소 또는 CIDR이어야 합니다.",
         "invalid_discovery_service_type": "_name._tcp 형식을 사용하세요: 이름은 1~15자의 영문자, 숫자 또는 하이픈이어야 하며, 시작이나 끝에 하이픈이 올 수 없습니다.",
         "validation_blocked": "저장하기 전에 유효성 검사 오류를 수정하세요",
@@ -1553,6 +1652,7 @@
         "integer_range_0_65535": "0에서 65535 사이의 정수를 입력하세요",
         "port_range": "1에서 65535 사이의 유효한 포트를 입력하세요",
         "integer": "정수를 입력하세요",
+        "unsafe_integer_use_source": "이 정수는 시각 편집기가 정확하게 처리할 수 있는 범위를 벗어납니다. YAML 소스 모드에서 이 설정을 편집하세요.",
         "non_negative_integer": "0 이상의 정수를 입력하세요",
         "integer_range_1_3600": "1에서 3600 사이의 정수를 입력하세요",
         "payload_invalid_number": "유효한 숫자를 입력하세요",
@@ -1562,7 +1662,8 @@
         "payload_replace_invalid_positions": "선택한 역할의 모든 메시지를 선택하거나 비어 있지 않은 양의 정수 위치 목록을 입력하세요. 둘을 함께 지정할 수 없습니다.",
         "payload_replace_invalid_paths": "비어 있지 않은 JSON 경로를 하나 이상 입력하세요. 경로를 역할, all 또는 positions와 함께 지정할 수 없습니다.",
         "payload_replace_invalid_models": "비어 있지 않은 이름과 유효한 조건을 가진 모델을 하나 이상 추가하세요.",
-        "payload_replace_invalid_replacements": "유효한 치환을 하나 이상 추가하세요. 리터럴 원본은 비워 둘 수 없으며 정규식은 Go RE2를 사용합니다. 치환 텍스트를 비우면 일치한 텍스트가 삭제됩니다."
+        "payload_replace_invalid_replacements": "유효한 치환을 하나 이상 추가하세요. 리터럴 원본은 비워 둘 수 없으며 정규식은 Go RE2를 사용합니다. 치환 텍스트를 비우면 일치한 텍스트가 삭제됩니다.",
+        "invalid_catalog_source": "http(s) URL 또는 절대 파일 경로를 입력하세요."
       },
       "common": {
         "edit": "편집",
@@ -1606,13 +1707,14 @@
     "hide_details": "세부 정보 숨기기"
   },
   "quota_management": {
+    "open_verification_link": "인증 링크 열기",
     "search_label": "계정 검색",
     "search_placeholder": "파일명 또는 이메일로 검색",
     "search_empty_title": "일치하는 계정 없음",
     "search_empty_desc": "다른 파일명이나 이메일을 입력하거나 검색을 초기화하세요.",
     "search_clear": "검색 초기화",
     "title": "할당량 관리",
-    "refresh_all_credentials": "모든 자격 증명 새로 고침",
+    "refresh_page_quotas": "이 페이지의 할당량 새로 고침",
     "sort_label": "정렬",
     "sort_default": "기본값",
     "sort_soonest": "가장 빠른 복구순",
@@ -1620,7 +1722,7 @@
     "meta_loaded": "{{count}}개 로드됨",
     "meta_attention": "{{count}}개 주의 필요",
     "empty_title": "할당량 확인 가능한 자격 증명 없음",
-    "empty_desc": "여기에서 할당량을 추적하려면 Antigravity, Claude, Codex, xAI 또는 Kimi 자격 증명을 연결하세요.",
+    "empty_desc": "할당량 조회를 지원하는 OAuth 자격 증명을 추가하면 할당량을 볼 수 있습니다.",
     "windows_title": "할당량 윈도우",
     "windows_span_weekly": "2주",
     "windows_span_session": "3일",
@@ -1713,7 +1815,7 @@
     "strategy_weighted_round_robin_desc": "계층 안에서 가중치 비율로 요청을 나눕니다.",
     "strategy_fill_first_desc": "하나의 자격 증명이 사용할 수 없을 때까지 모두 받고, 그다음으로 넘어갑니다.",
     "affinity_label": "세션 고정",
-    "affinity_desc": "같은 세션의 요청은 같은 자격 증명으로 가며, 사용할 수 없으면 자동으로 전환합니다.",
+    "affinity_desc": "같은 세션의 요청은 같은 자격 증명으로 갑니다. 실패 시 세션을 다른 자격 증명으로 옮길지는 설정 패널의 재바인딩 설정을 따릅니다.",
     "retry_label": "장애 조치",
     "request_retry": "재시도 횟수",
     "request_retry_desc": "첫 라운드에서 모든 자격 증명이 실패한 뒤 추가로 시도하는 라운드 수입니다.",
@@ -1912,8 +2014,12 @@
     "models_catalog_refresh_hint": "모든 사용자가 공유하는 모델 카탈로그를 업데이트하여 최신 모델 정보를 가져옵니다.",
     "models_catalog_refresh_success": "모델 카탈로그가 업데이트되었습니다.",
     "models_catalog_refresh_failed": "모델 카탈로그 업데이트 실패",
-    "title": "관리 센터 정보",
+    "title": "시스템 정보",
     "about_title": "CLI Proxy API 관리 센터",
+    "models_search": "모델 또는 별칭 검색",
+    "models_no_matches": "일치하는 모델이 없습니다",
+    "other_models": "기타",
+    "copy_value": "{{value}} 복사",
     "models_title": "사용 가능한 모델",
     "models_desc": "“목록 새로고침”을 눌러 최신 사용 가능한 모델을 확인하세요. 새 모델이 보이지 않으면 “모델 카탈로그 업데이트”를 시도하세요.",
     "models_loading": "사용 가능한 모델을 불러오는 중...",
@@ -1933,7 +2039,8 @@
     "clear_login_title": "로컬 로그인 데이터",
     "clear_login_desc": "로컬에 저장된 로그인 데이터를 지우고 로그아웃합니다.",
     "clear_login_button": "로그인 데이터 지우기",
-    "clear_login_confirm": "로컬 로그인 데이터를 지우고 지금 로그아웃하시겠습니까?"
+    "clear_login_confirm": "로컬 로그인 데이터를 지우고 지금 로그아웃하시겠습니까?",
+    "models_catalog_sources_link": "카탈로그 소스"
   },
   "notification": {
     "trusted_proxies_restart_required": "신뢰할 수 있는 프록시 설정이 저장되었습니다. 적용하려면 백엔드를 재시작하세요.",
@@ -1959,13 +2066,13 @@
   },
   "language": {
     "switch": "언어",
-    "chinese": "中文",
-    "chinese_tw": "번체 중국어(대만)",
+    "chinese": "简体中文",
+    "chinese_tw": "繁體中文（台灣）",
     "english": "English",
     "russian": "Русский",
     "vietnamese": "Tiếng Việt",
     "korean": "한국어",
-    "turkish": "터키어"
+    "turkish": "Türkçe"
   },
   "theme": {
     "switch": "테마",
@@ -1987,6 +2094,43 @@
     "version": "관리 UI 버전"
   },
   "providersPage": {
+    "connections": {
+      "edit": "연결 편집",
+      "create": "연결 추가",
+      "search": "연결, 키, URL 또는 접두사 검색…",
+      "keyCount_one": "키 {{count}}개",
+      "keyCount_other": "키 {{count}}개",
+      "keysActive_one": "키 {{active}}/{{count}}개 사용 중",
+      "keysActive_other": "키 {{active}}/{{count}}개 사용 중",
+      "disableKeys": "“{{name}}”의 모든 키 비활성화",
+      "enableKeys": "“{{name}}”의 모든 키 활성화"
+    },
+    "nativeGroup": {
+      "defaults": "연결 기본값",
+      "description": "별도로 재정의하지 않은 키에는 이 설정이 적용됩니다. 기본 URL은 모든 키에 적용됩니다.",
+      "name": "연결 이름",
+      "headersJson": "요청 헤더(JSON 객체)",
+      "excluded": "제외할 모델(한 줄에 하나씩)",
+      "pool": "연결 풀",
+      "configurePool": "연결 풀 구성",
+      "poolHint": "풀을 추가하면 기본적으로 연결을 재사용합니다. 연결은 키별로 분리됩니다. 제한 시간 또는 연결 수 한도가 0 이하이면 연결을 재사용하지 않습니다.",
+      "poolEnabled": "연결 재사용",
+      "poolAuto": "기본값(활성화)",
+      "poolTimeout": "유휴 연결 제한 시간",
+      "poolLimit": "호스트당 최대 유휴 연결 수",
+      "invalidLimit": "최대 유휴 연결 수는 안전한 정수여야 합니다.",
+      "modelNameRequired": "각 모델의 업스트림 이름을 입력하세요.",
+      "disabled": "이 키 그룹 비활성화"
+    },
+    "groupActions": {
+      "search": "연결, 키, URL, 접두사 검색…",
+      "create": "연결 만들기",
+      "edit": "연결 편집",
+      "delete": "연결 삭제",
+      "append": "키 추가",
+      "confirm": "“{{name}}” 연결과 해당 키 {{count}}개를 모두 삭제할까요?",
+      "settings": "연결 설정"
+    },
     "behavior": {
       "title": "공급자 전용 동작",
       "alphaSearch": "Alpha Search 활성화",
@@ -2027,6 +2171,24 @@
       "removeModel": "모델 삭제",
       "modelName": "모델 이름",
       "modelAlias": "별칭(선택 사항)"
+    },
+    "nativeKey": {
+      "routing": "프로토콜 설정",
+      "nativeToolSearch": "사용자 지정 엔드포인트에서 Anthropic 기본 도구 검색 허용",
+      "interactions": "Vertex Interactions API 사용",
+      "openapi": "Vertex OpenAPI 엔드포인트 사용",
+      "location": "OpenAPI 리전",
+      "pool": "연결 풀",
+      "poolHint": "사용자 지정 설정을 선택하면 여기 또는 그룹에서 비활성화하지 않는 한 연결 풀을 사용합니다. 빈 필드는 상속됩니다. 시간 제한이나 최댓값이 0 이하이면 연결을 재사용하지 않습니다.",
+      "reuse": "업스트림 연결 재사용",
+      "timeout": "유휴 시간 제한(예: 5m)",
+      "maxIdle": "호스트당 최대 유휴 연결 수",
+      "invalidMaxIdle": "최대 유휴 연결 수는 안전한 정수여야 합니다.",
+      "empty": "빈 값",
+      "valueSource": "{{field}}: 값 출처",
+      "inheritHint": "상속된 필드는 연결 설정을 따릅니다. 이 키의 값을 비우려면 빈 값을, 직접 설정하려면 재정의를 선택하세요.",
+      "disableKey": "이 키 비활성화",
+      "disableShort": "끄기"
     },
     "runtimePolicy": {
       "title": "고급 런타임 정책",
@@ -2088,7 +2250,9 @@
       "save": "저장",
       "create": "생성",
       "enable": "활성화",
-      "disable": "비활성화"
+      "disable": "비활성화",
+      "newFor": "{{provider}} 추가",
+      "addProvider": "제공자 추가"
     },
     "categories": {
       "title": "공급자",
@@ -2096,7 +2260,7 @@
       "activeCount": "활성 {{active}}/{{total}}"
     },
     "providerNames": {
-       "aiCodeMirror": "AIcodemirror",
+      "aiCodeMirror": "AIcodemirror",
       "meta": "Muse (Meta)",
       "gemini": "Gemini",
       "interactions": "Interactions API",
@@ -2111,12 +2275,6 @@
       "kimi": "Kimi"
     },
     "table": {
-      "key": "키",
-      "baseUrl": "기본 URL",
-      "prefix": "접두사",
-      "models": "모델/헤더",
-      "status": "상태",
-      "actions": "작업",
       "metrics": {
         "models": "모델",
         "keys": "키",
@@ -2125,15 +2283,15 @@
       "websocketsTag": "WebSockets",
       "cloakTag": "Cloak",
       "cliProfileTag": "CLI 프로필",
-      "empty": "아직 리소스가 없습니다. \"새로 만들기\"를 클릭하여 추가하세요.",
-      "filterPlaceholder": "키, URL, 접두사 검색…"
+      "filterPlaceholder": "키, URL, 접두사 검색…",
+      "emptyBrand": "아직 {{provider}} 구성이 없습니다",
+      "noMatch": "현재 필터와 일치하는 리소스가 없습니다"
     },
     "sponsor": {
       "protocolSummary": "Anthropic / OpenAI / Gemini / Codex API (Responses)",
       "detailHint": "{{provider}} 공급자는 프로토콜별로 일치하는 API 키 설정에 저장되며, 이 화면에서 통합 관리합니다.",
       "registerLink": "여기서 등록",
       "registerNow": "지금 등록",
-      "kimiPromo": "신규 사용자는 첫 충전 성공 시 충전 금액의 10%에 해당하는 API 크레딧(최대 ¥1000)을 받을 수 있습니다. 혜택은 9월 30일에 종료됩니다.",
       "dashboardLink": "대시보드",
       "emptyRegisterHint": "아직 설정이 없습니다.",
       "apiKeyHint": "이 키는 선택한 그룹/프로토콜 설정에만 저장됩니다.",
@@ -2145,6 +2303,7 @@
       "usageInvalid": "유효하지 않은 키",
       "usageEmpty": "엔드포인트에서 사용량 데이터를 반환하지 않았습니다.",
       "usageApiKeyRequired": "API 키가 필요합니다.",
+      "ambiguousProtocols": "{{protocols}}에 해당하는 그룹이 여러 개 있습니다. 해당 제공업체 편집기에서 이 그룹들을 수정하세요.",
       "aggregationConflict": "이 그룹화된 공급자에는 여러 백엔드 설정 또는 OpenAI 키가 포함되어 있습니다. 데이터 손실을 방지하려면 소스 설정에서 편집하세요.",
       "partialMutationWarning": "하나 이상의 프로토콜이 업데이트된 후 작업이 실패했을 수 있습니다. 최신 설정을 다시 불러왔으니 다시 시도하기 전에 검토하세요.",
       "groupedKeysTitle": "그룹 키",
@@ -2157,8 +2316,8 @@
       "urlMode": "{{provider}} URL",
       "urlHint": "모든 URL은 동일한 API 규칙을 사용합니다. 저장 시 현재 그룹화된 프로토콜의 엔드포인트만 기록됩니다.",
       "urlOptions": {
-         "aiCodeMirrorGlobal": "글로벌 고보호 경로",
-         "aiCodeMirrorDomestic": "중국 본토 최적화 경로",
+        "aiCodeMirrorGlobal": "글로벌 고보호 경로",
+        "aiCodeMirrorDomestic": "중국 본토 최적화 경로",
         "standard": "표준 URL",
         "direct": "직접 연결 URL",
         "domestic": "중국 본토 경로",
@@ -2167,8 +2326,8 @@
         "global": "글로벌"
       },
       "urlOptionDescriptions": {
-         "aiCodeMirrorGlobal": "전 세계 접속을 위한 보호 수준이 높은 경로입니다.",
-         "aiCodeMirrorDomestic": "중국 본토 네트워크에 최적화된 경로입니다.",
+        "aiCodeMirrorGlobal": "전 세계 접속을 위한 보호 수준이 높은 경로입니다.",
+        "aiCodeMirrorDomestic": "중국 본토 네트워크에 최적화된 경로입니다.",
         "domestic": "중국 본토의 사용자 및 워크로드용입니다. 본토 네트워크에서 일반적으로 대기 시간이 더 짧습니다.",
         "overseas": "해외 배포, 국경 간 액세스 또는 해외 모델이 필요한 워크로드용입니다.",
         "mainlandChinaRecommended": "중국 본토 네트워크의 사용자 및 워크로드에 권장됩니다.",
@@ -2195,14 +2354,6 @@
         "openai": "OpenAI 호환",
         "gemini": "Gemini",
         "codexResponses": "Codex API (Responses)"
-      },
-      "double11": {
-        "badge": "11.11 한정 이벤트",
-        "title": "{{provider}} 11.11 충전 보너스",
-        "description": "이벤트 기간 동안 {{provider}}에서 충전하면 충전 금액의 {{percent}}%를 추가 크레딧으로 드립니다.",
-        "bonus": "충전 보너스",
-        "cta": "지금 참여하기",
-        "ctaAria": "지금 참여하기: {{provider}} 11.11 충전 이벤트 (새 탭에서 열림)"
       }
     },
     "status": {
@@ -2296,7 +2447,15 @@
         "baseUrlRequired": "기본 URL은 필수입니다.",
         "weightInteger": "스케줄링 가중치는 정수여야 합니다.",
         "weightMax": "스케줄링 가중치는 {{max}}을(를) 초과할 수 없습니다."
-      }
+      },
+      "sections": {
+        "connection": "연결",
+        "connectivity": "연결 테스트",
+        "routing": "라우팅",
+        "advanced": "고급"
+      },
+      "headerName": "헤더 이름",
+      "headerValue": "헤더 값"
     },
     "delete": {
       "title": "리소스 삭제",
@@ -2358,10 +2517,25 @@
         "selectAll": "모두 선택",
         "clear": "선택 해제",
         "empty": "아직 설정된 모델이 없습니다."
-      }
+      },
+      "clearFilters": "필터 지우기"
     },
     "modelCatalog": {
       "notLoaded": "로드되지 않음"
+    },
+    "card": {
+      "requests": "요청 기록"
+    },
+    "picker": {
+      "featured": "빠른 연결",
+      "featuredBadge": "추천",
+      "oneKey": "키 하나로 {{count}}개 프로토콜",
+      "official": "공식 API",
+      "custom": "사용자 지정",
+      "connect": "연결",
+      "connected": "{{count}}개 연결됨",
+      "onboardingTitle": "첫 AI 제공자를 연결하세요",
+      "moreQuickConnect": "빠른 연결 파트너 더 보기"
     }
   },
   "claude_reset": {
@@ -2419,6 +2593,7 @@
     "intro": "Codex 자격 증명을 선택하세요. 브라우저에서 인증을 마치면 SIWC가 해당 자격 증명에 바인딩됩니다.",
     "target": "자격 증명",
     "active": "활성",
+    "invalid": "유효하지 않음",
     "bound": "바인딩됨 · 비활성",
     "unbound": "바인딩 안 됨",
     "expires": "만료 {{date}}",

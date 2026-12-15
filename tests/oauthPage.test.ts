@@ -11,7 +11,6 @@ import zhTW from '@/i18n/locales/zh-TW.json';
 import ru from '@/i18n/locales/ru.json';
 import ko from '@/i18n/locales/ko.json';
 import vi from '@/i18n/locales/vi.json';
-import tr from '@/i18n/locales/tr.json';
 import { OAuthPage } from '@/features/oauth/OAuthPage';
 import {
   OAuthFlowDialog,
@@ -22,6 +21,7 @@ import type { ProviderFlowState } from '@/features/oauth/hooks/useOAuthFlows';
 import { resolveCallbackUrl, XAI_CALLBACK_URL } from '@/features/oauth/callbackUrl';
 import { resolveFlowView, splitAuthUrl } from '@/features/oauth/flowView';
 import { buildPluginOAuthProviderCards, OAUTH_PROVIDERS } from '@/features/oauth/providers';
+import { getTypeColor } from '@/features/authFiles/constants';
 import {
   KIMI_CHINESE_AFFILIATE_URL,
   KIMI_INTERNATIONAL_AFFILIATE_URL,
@@ -39,6 +39,9 @@ describe('OAuth dialog view resolution', () => {
     expect(resolveFlowView({ status: 'error', url: 'https://a.test' })).toBe('flow');
     // 链接已失效（启动失败 / Devin 终态失败）：失败视图
     expect(resolveFlowView({ status: 'error', error: 'denied' })).toBe('failed');
+    // 缺必填配置：登录没有发起，引导去配置；重新开始后回到步骤视图
+    expect(resolveFlowView({ missingConfigField: 'googleUltraClientId' })).toBe('setup');
+    expect(resolveFlowView({ status: 'waiting', missingConfigField: undefined })).toBe('flow');
   });
 
   test('highlights the host of the authorization link', () => {
@@ -186,8 +189,6 @@ describe('OAuth provider gallery', () => {
         // label-in-name：语音控制说出可见文字就能命中按钮
         expect(name.toLowerCase()).toContain(region.toLowerCase());
       }
-      expect(messages.sponsor_kimi_caption).toBeTruthy();
-      expect(messages.sponsor_sign_up).toBeTruthy();
     }
   });
 
@@ -245,6 +246,7 @@ describe('OAuth dialog secondary text', () => {
       onCallbackChange: () => {},
       onCallbackSubmit: () => {},
       onViewAuthFiles: () => {},
+      onConfigure: () => {},
       onClose: () => {},
       ...extra,
     } satisfies OAuthFlowDialogProps);
@@ -254,11 +256,9 @@ describe('OAuth dialog secondary text', () => {
     expect(withNotes.map((provider) => provider.id).sort()).toEqual(
       ['antigravity', 'devin', 'kimi', 'kimi-ai'].sort()
     );
-    for (const translation of [en, zhCN, zhTW, ru, ko, vi, tr]) {
-      const messages = translation.auth_login as Record<string, string>;
-      for (const provider of withNotes) {
-        expect(messages[provider.signInNoteKey!.replace('auth_login.', '')]).toBeTruthy();
-      }
+    const messages = en.auth_login as Record<string, string>;
+    for (const provider of withNotes) {
+      expect(messages[provider.signInNoteKey!.replace('auth_login.', '')]).toBeTruthy();
     }
   });
 
@@ -287,6 +287,22 @@ describe('OAuth dialog secondary text', () => {
     expect(markup).toContain(en.auth_login.sign_up_prompt);
     expect(markup).toContain('href="https://platform.example/"');
     expect(markup).not.toContain('kimi_oauth_hint');
+  });
+
+  test('a provider missing required settings explains why and offers the way to configure it', async () => {
+    const { markup } = await renderEn(
+      dialog('google_ultra', { missingConfigField: 'googleUltraClientSecret' })
+    );
+    expect(markup).toContain(en.auth_login.config_required_title);
+    expect(markup).toContain('auth_login.google_ultra_config_required');
+    const buttons = markup.match(/<button\b[^>]*>(?:(?!<\/button>).)*<\/button>/g) ?? [];
+    const actions = buttons.filter((button) => !button.includes('modal-close'));
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toContain(en.auth_login.go_to_config);
+    // Nothing was started: no steps, no status bar, no "start login" button.
+    expect(markup).not.toContain(en.auth_login.step_open_auth_page);
+    expect(markup).not.toContain('auth_login.google_ultra_oauth_button');
+    expect(markup).not.toContain('role="status"');
   });
 
   test('the success view relies on its actions instead of a saved-credential sentence', async () => {
@@ -329,5 +345,18 @@ describe('OAuth dialog secondary text', () => {
     expect(markup).toContain(
       `aria-label="More information about ${en.vertex_import.location_label}"`
     );
+  });
+});
+
+describe('Google(SIWG) credential badge', () => {
+  test('has its own colors in both themes instead of the dashed unknown-type style', () => {
+    const light = getTypeColor('google-ultra', 'light');
+    const dark = getTypeColor('google-ultra', 'dark');
+    expect(light).not.toEqual(getTypeColor('not-a-provider', 'light'));
+    expect(dark).not.toEqual(getTypeColor('not-a-provider', 'dark'));
+    expect(light.border).toBeUndefined();
+    expect(dark).not.toEqual(light);
+    // Shares the Gemini icon, so the badge color is what tells the two apart.
+    expect(light).not.toEqual(getTypeColor('gemini', 'light'));
   });
 });

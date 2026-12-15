@@ -26,6 +26,8 @@ import {
 } from '../src/features/authFiles/modelRules/draft';
 import { runSavePlan } from '../src/features/authFiles/modelRules/useModelRulesData';
 
+import { normalizeOauthModelAlias, serializeOauthModelAliases } from '../src/services/api/authFiles';
+
 const ids = () => {
   let next = 0;
   return () => `id-${++next}`;
@@ -47,6 +49,16 @@ describe('alias draft', () => {
     expect(toAliasMap(draft)).toEqual(baseline);
   });
 
+  test('editing an alias preserves its Vertex endpoint override and catalog label', () => {
+    const row = { name: 'model', alias: 'before', openapi: false, 'display-name': 'Friendly' };
+    const base = normalizeOauthModelAlias({ vertex: [row] });
+    const draft = buildAliasDraft(base, ids());
+    const edited = updateAliasRow(draft, 'vertex', draft.vertex[0].id, { alias: 'after' });
+    const [{ value }] = buildAliasSavePlan(base, edited);
+    const normalized = normalizeOauthModelAlias({ vertex: value });
+    expect(serializeOauthModelAliases(normalized.vertex)).toEqual([{ ...row, alias: 'after' }]);
+  });
+
   test('merges provider spellings into one normalized group', () => {
     const draft = buildAliasDraft(
       { Codex: [{ name: 'a', alias: 'x' }], ' codex ': [{ name: 'b', alias: 'y' }] },
@@ -63,6 +75,9 @@ describe('alias draft', () => {
     draft = addAliasRow(draft, 'codex', makeId);
     expect(draft.gemini).toHaveLength(1);
     expect(getDirtyAliasProviders(baseline, draft)).toEqual([]);
+    // a partially filled placeholder is a real edit
+    const partial = updateAliasRow(draft, 'gemini', draft.gemini[0].id, { name: 'partial' });
+    expect(getDirtyAliasProviders(baseline, partial)).toEqual(['gemini']);
     // an existing group is left alone
     expect(ensureAliasRow(draft, 'codex', makeId)).toBe(draft);
   });
@@ -98,7 +113,7 @@ describe('alias draft', () => {
     draft = addAliasRow(draft, 'codex', makeId);
     draft = updateAliasRow(draft, 'codex', draft.codex[2].id, { name: 'half' });
     draft = addAliasRow(draft, 'codex', makeId);
-    draft = updateAliasRow(draft, 'codex', draft.codex[3].id, { name: 'same', alias: 'SAME' });
+    draft = updateAliasRow(draft, 'codex', draft.codex[3].id, { name: 'same', alias: ' same' });
     draft = addAliasRow(draft, 'codex', makeId);
 
     const [, duplicate, incomplete, same, blank] = draft.codex;
@@ -113,6 +128,14 @@ describe('alias draft', () => {
       issue: 'duplicate',
     });
     expect(findAliasDraftIssue(draft, ['claude'])).toBeNull();
+  });
+
+  test('a case-only alias does not block other edits to the provider', () => {
+    const makeId = ids();
+    const base = { vertex: [{ name: 'original', alias: 'Original' }] };
+    const draft = addAliasLink(buildAliasDraft(base, makeId), 'vertex', 'second', 'other', makeId);
+    expect(findAliasDraftIssue(draft, getDirtyAliasProviders(base, draft))).toBeNull();
+    expect(buildAliasSavePlan(base, draft)[0].value?.[0]).toEqual(base.vertex[0]);
   });
 
   test('diagram operations address links case-insensitively and stay idempotent', () => {

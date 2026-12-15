@@ -1,4 +1,12 @@
 {
+  "recovery": {
+    "sign_in": "Sign in again",
+    "sign_in_required": "Sign-in required",
+    "expired_sign_in_required": "Expired; sign in again",
+    "wrongCallback": "Paste the callback URL from this sign-in attempt.",
+    "sign_in_hint": "Sign in with the same account here. Signing in on another machine or client does not update this proxy.",
+    "signed_in": "Signed in again"
+  },
   "common": {
     "login": "Login",
     "logout": "Logout",
@@ -112,7 +120,7 @@
     "plugins": "Plugins",
     "config_management": "Config Panel",
     "logs": "Logs Viewer",
-    "system_info": "Management Center Info"
+    "system_info": "System Information"
   },
   "nav_groups": {
     "operate": "Operate",
@@ -128,7 +136,7 @@
     "auth_files": "Auth files & credentials",
     "oauth": "OAuth authorization",
     "routing": "Priority tiers and failover",
-    "quota_management": "API keys & limits",
+    "quota_management": "OAuth credential quotas",
     "plugins": "Install, update & configure",
     "logs": "Request tracing",
     "config_management": "Gateway configuration",
@@ -285,7 +293,7 @@
     "manual_refresh_requested": "Credential refresh requested for \"{{name}}\"",
     "manual_refresh_failed": "Failed to request credential refresh for \"{{name}}\": {{message}}",
     "delete_button": "Delete",
-    "delete_confirm": "Are you sure you want to delete file",
+    "delete_confirm": "Delete \"{{name}}\"? This cannot be undone.",
     "delete_all_confirm": "Are you sure you want to delete all auth files? This operation cannot be undone!",
     "delete_filtered_confirm": "Are you sure you want to delete all {{type}} auth files? This operation cannot be undone!",
     "delete_problem_button": "Delete Problem Files",
@@ -337,9 +345,11 @@
     "filter_aistudio": "AIStudio",
     "filter_claude": "Claude",
     "filter_codex": "Codex",
+    "filter_copilot": "GitHub Copilot",
     "filter_meta": "Muse (Meta)",
     "filter_devin": "Devin",
     "filter_antigravity": "Antigravity",
+    "filter_google-ultra": "Google(SIWG)",
     "filter_xai": "xAI",
     "filter_iflow": "iFlow",
     "filter_vertex": "Vertex",
@@ -360,6 +370,7 @@
     "status_disabled_success": "\"{{name}}\" disabled",
     "batch_status_success": "{{count}} files updated successfully",
     "batch_status_partial": "{{success}} updated, {{failed}} failed",
+    "batch_delete_result": "Deleted: {{success}}. Not deleted: {{failed}}.",
     "batch_delete_title": "Delete Selected Files",
     "batch_delete_confirm": "Are you sure you want to delete {{count}} files?",
     "batch_selected": "{{count}} selected",
@@ -441,10 +452,11 @@
     "plan_ultra_lite": "Ultra Lite"
   },
   "antigravity_quota": {
+    "verify_account": "Verify your account to continue.",
     "title": "Antigravity Quota",
     "empty_title": "No Antigravity Auth Files",
     "empty_desc": "Upload an Antigravity credential to view remaining quota.",
-    "idle": "Click here to refresh quota",
+    "idle": "Check quota",
     "loading": "Loading quota...",
     "load_failed": "Failed to load quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -469,10 +481,17 @@
     "refresh_button": "Refresh Quota",
     "fetch_all": "Fetch All"
   },
+  "google_ultra_quota": {
+    "empty_title": "No Google(SIWG) OAuth Files",
+    "empty_desc": "Log in with Google(SIWG) OAuth to view quota.",
+    "idle": "Check quota",
+    "loading": "Loading quota...",
+    "load_failed": "Failed to load quota: {{message}}"
+  },
   "plugin_quota": {
     "empty_title": "No Plugin Auth Files",
     "empty_desc": "Connect a plugin account to view its remaining quota.",
-    "idle": "Click here to refresh quota",
+    "idle": "Check quota",
     "loading": "Loading quota...",
     "load_failed": "Failed to load quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -486,7 +505,7 @@
     "title": "Claude Quota",
     "empty_title": "No Claude OAuth Files",
     "empty_desc": "Log in with Claude OAuth to view quota.",
-    "idle": "Click here to refresh quota",
+    "idle": "Check quota",
     "loading": "Loading quota...",
     "load_failed": "Failed to load quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -526,7 +545,7 @@
     "title": "Codex Quota",
     "empty_title": "No Codex Auth Files",
     "empty_desc": "Upload a Codex credential to view quota.",
-    "idle": "Click here to refresh quota",
+    "idle": "Check quota",
     "loading": "Loading quota...",
     "load_failed": "Failed to load quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -550,14 +569,17 @@
     "credit_unlimited": "Unlimited",
     "reset_credits_label": "Manual resets",
     "reset_credits_expiry_label": "Manual reset expiry ({{timezone}})",
+    "reset_credit_select": "Choose a manual reset",
+    "reset_credit_hint": "Consumes the selected manual reset to reset the Codex quota for \"{{name}}\". Expiry times are local.",
+    "reset_credit_unavailable": "This manual reset is no longer available. Refresh the quota before trying again.",
     "reset_credit_number": "Reset {{index}}",
     "reset_credits_expiry_failed": "Failed to load manual reset expiry: {{message}}",
     "reset_credits_invalid_payload": "Invalid manual reset expiry response",
     "reset_button": "Reset quota",
     "reset_confirm_title": "Reset Codex quota",
-    "reset_confirm_message": "This will consume 1 manual reset to reset the Codex quota for \"{{name}}\". Continue?",
     "reset_confirm_button": "Reset quota",
     "reset_not_confirmed": "Quota reset was not confirmed. Refresh the quota before trying again.",
+    "reset_refresh_failed": "Quota was reset, but the updated balance could not be read. Refresh the quota; do not redeem another reset.",
     "reset_cooldown_failed": "Quota was reset, but the gateway cooldown could not be cleared. On the original connection, use Clear cooldown on the credential page; do not redeem another reset.",
     "reset_success": "Reset Codex quota for \"{{name}}\"",
     "reset_failed": "Failed to reset Codex quota for \"{{name}}\": {{message}}",
@@ -610,16 +632,27 @@
     "stale_request": "The connection or credential changed. Please retry.",
     "empty_data": "Devin returned no usable quota data.",
     "loading": "Querying Devin quota…",
-    "idle": "Click to query Devin quota",
+    "idle": "Check quota",
     "load_failed": "Failed to query quota: {{message}}",
     "empty_title": "No Devin credentials",
     "empty_desc": "Upload a Devin credential file or sign in using the backend CLI to query quota."
+  },
+  "copilot_quota": {
+    "title": "GitHub Copilot Quota",
+    "empty_title": "No GitHub Copilot credentials",
+    "empty_desc": "Sign in with GitHub Copilot OAuth or upload a GitHub Copilot credential file to query quota.",
+    "idle": "Check quota",
+    "loading": "Querying GitHub Copilot quota…",
+    "load_failed": "Failed to query quota: {{message}}",
+    "remaining": "{{percent}}% remaining",
+    "premium": "Monthly quota",
+    "unavailable": "Quota unavailable. Check the Copilot credential and try again."
   },
   "meta_quota": {
     "title": "Muse (Meta) Quota",
     "empty_title": "No Muse credentials",
     "empty_desc": "Sign in with Muse OAuth or upload a Meta credential file to query quota.",
-    "idle": "Click to query Muse quota",
+    "idle": "Check quota",
     "loading": "Querying Muse quota…",
     "load_failed": "Failed to query quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -649,7 +682,7 @@
     "empty_desc": "Upload a Kimi credential to view remaining quota.",
     "domain_unavailable": "Could not read the Kimi credential's domain. A downloadable, valid authentication file is required.",
     "stale_request": "The connection or credential changed. Please retry.",
-    "idle": "Click here to refresh quota",
+    "idle": "Check quota",
     "loading": "Loading quota...",
     "load_failed": "Failed to load quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -666,7 +699,7 @@
     "title": "Grok Quota",
     "empty_title": "No xAI/Grok Auth Files",
     "empty_desc": "Log in with xAI OAuth to view Grok quota.",
-    "idle": "Click here to refresh quota",
+    "idle": "Check quota",
     "loading": "Loading quota...",
     "load_failed": "Failed to load quota: {{message}}",
     "missing_auth_index": "Auth file missing auth_index",
@@ -870,6 +903,16 @@
     "anthropic_oauth_status_error": "Authentication failed:",
     "anthropic_oauth_start_error": "Failed to start Anthropic OAuth:",
     "anthropic_oauth_polling_error": "Failed to check authentication status:",
+    "google_ultra_config_required": "Configure the client ID, client secret and client version before signing in with Google(SIWG).",
+    "google_ultra_oauth_title": "Google(SIWG) OAuth",
+    "google_ultra_oauth_button": "Start Google(SIWG) Login",
+    "google_ultra_open_link": "Open Link",
+    "google_ultra_copy_link": "Copy Link",
+    "google_ultra_oauth_status_waiting": "Waiting for authentication...",
+    "google_ultra_oauth_status_success": "Authentication successful!",
+    "google_ultra_oauth_status_error": "Authentication failed:",
+    "google_ultra_oauth_start_error": "Failed to start Google(SIWG) OAuth:",
+    "google_ultra_oauth_polling_error": "Failed to check authentication status:",
     "antigravity_oauth_title": "Antigravity OAuth",
     "antigravity_oauth_button": "Start Antigravity Login",
     "antigravity_oauth_hint": "Sign in with a Google account.",
@@ -880,6 +923,15 @@
     "antigravity_oauth_status_error": "Authentication failed:",
     "antigravity_oauth_start_error": "Failed to start Antigravity OAuth:",
     "antigravity_oauth_polling_error": "Failed to check authentication status:",
+    "copilot_oauth_title": "GitHub Copilot OAuth",
+    "copilot_oauth_button": "Log in with GitHub Copilot",
+    "copilot_open_link": "Open Link",
+    "copilot_copy_link": "Copy Link",
+    "copilot_oauth_status_waiting": "Waiting for authentication...",
+    "copilot_oauth_status_success": "Authentication successful!",
+    "copilot_oauth_status_error": "Authentication failed:",
+    "copilot_oauth_start_error": "Failed to start GitHub Copilot OAuth:",
+    "copilot_oauth_polling_error": "Failed to check authentication status:",
     "meta_oauth_title": "Muse (Meta) OAuth",
     "meta_oauth_button": "Log in with Muse",
     "meta_open_link": "Open Link",
@@ -978,6 +1030,8 @@
     "optional_step": "Optional",
     "generating_link": "Generating sign-in link…",
     "waiting_background_hint": "Closing this window won't stop sign-in",
+    "config_required_title": "Set up the OAuth client first",
+    "go_to_config": "Go to settings",
     "restart_login": "Start over",
     "login_proxy_toggle": "Login proxy",
     "login_proxy_status_invalid": "Invalid",
@@ -1125,6 +1179,8 @@
     "visual_mode_save_blocked": "Cannot save from visual mode until the YAML syntax is fixed",
     "source_changes_before_visual": "Save or discard your unsaved source edits before switching to visual mode.",
     "precise_save_incomplete": "The precise save did not finish; some changes may already be applied. Your draft is retained. Save again to review the remaining server differences.",
+    "unsafe_yaml_structure": "The visual editor cannot safely change {{path}} without altering other YAML settings. Your draft is retained. Make this change in the source editor instead.",
+    "sensitive_word_comments": "Saving {{path}} in visual mode would remove YAML comments. Your draft is retained. Switch to the source editor to review and save it with the comments intact.",
     "concurrent_list_conflict": "The server list {{path}} changed after your draft baseline. Saving was blocked to avoid overwriting those changes. Your draft is retained; note your edits, then reload the configuration and reconcile them.",
     "precise_save_recovery_required": "Could not read back the save result. Editing is paused. Save again to recover the draft baseline, or reload the configuration.",
     "visual_mode_latest_yaml_invalid": "The latest server configuration contains invalid YAML. Review it in source mode before saving visual changes: {{message}}",
@@ -1141,6 +1197,10 @@
     },
     "visual": {
       "serverExtras": {
+        "serverId": {
+          "label": "Deployment ID",
+          "hint": "Stable UUID for this deployment. Saving an empty value generates a new ID."
+        },
         "trustedProxies": {
           "label": "Trusted proxies",
           "hint": "IP addresses or CIDRs; empty means forwarded headers are not trusted. Trusting all-address ranges risks client IP spoofing. Requires a backend restart."
@@ -1172,18 +1232,24 @@
           "label": "Advertise authentication requirement",
           "hint": "On by default. Broadcast metadata only; does not change actual API authentication."
         },
-        "discoveryAdvertiseManagement": {
-          "label": "Advertise management service",
-          "hint": "Off by default. Only announces the management service exists; does not change remote access permissions."
-        },
         "discoveryTitle": "LAN discovery",
         "discoveryHint": "Requires multicast-capable physical interfaces and a non-loopback listener. Docker usually needs host networking; reachability is not guaranteed."
       },
       "additions": {
+        "oauthErrorRules": {
+          "label": "OAuth request error rules",
+          "hint": "Match upstream errors in order for each OAuth channel to control credential failover and cooldown.",
+          "channel": "OAuth channel (or enter a plugin channel)"
+        },
         "oauthTitle": "OAuth provider behavior",
         "oauthHint": "These provider settings apply only to OAuth/file-backed credentials, not API-key credentials.",
         "claudeTitle": "Claude",
         "codexTitle": "Codex",
+        "googleUltraClientId": "Client ID",
+        "googleUltraClientSecret": "Client secret",
+        "googleUltraClientVersion": "Client version",
+        "googleUltraClientVersionHint": "Client attribution version sent in the x-goog-api-client and User-Agent request headers.",
+        "googleUltraHint": "All three values are required. Sign-in and requests for this provider stay disabled until they are saved.",
         "antigravityTitle": "Antigravity",
         "xaiTitle": "xAI",
         "liveRelayTitle": "Codex Live media relay",
@@ -1263,7 +1329,7 @@
         },
         "antigravityConnectionPoolMaxIdleConnsPerHost": {
           "label": "Maximum idle connections per host",
-          "hint": "Maximum idle connections retained per upstream host per credential. Default: 2; capped at 100. Zero uses Go's default of 2; a negative value switches to short-lived connections."
+          "hint": "Maximum idle connections per upstream host per credential. Leave blank for the default of 2. The limit is 100. Zero or a negative value uses short-lived connections."
         },
         "xaiInjectXSearch": {
           "label": "Inject x_search",
@@ -1296,6 +1362,37 @@
         "codexLiveMediaRelayICEServers": {
           "label": "ICE servers",
           "hint": "Optional STUN/TURN servers using stun:, stuns:, turn:, or turns: URLs. TURN credentials are omitted from the JSON config API. Enter the credential as a password and keep secrets out of screenshots and logs."
+        },
+        "routingSessionAffinityRebindOn": {
+          "label": "Session rebind on failure",
+          "hint": "Only effective when session affinity is enabled. Any failure (default): every credential failure moves the session to the failover credential. Quota or auth errors: transient errors fail over for that request only and the session stays on its credential; quota, auth and model errors move it. Never: a bound session never moves to another credential; the error is returned instead.",
+          "any": "Any failure",
+          "quota": "Quota or auth errors",
+          "never": "Never"
+        },
+        "routingSessionAffinityRebindOnModels": {
+          "label": "Models that never rebind",
+          "hint": "Listed models always use Never, whatever the rebind setting. Matching ignores case and thinking suffixes such as (high). Only effective when session affinity is enabled."
+        },
+        "maxRequestBodyBytes": {
+          "label": "Max request body (bytes)",
+          "hint": "Largest incoming request body the server accepts. 0, a negative number or blank disables the limit."
+        },
+        "tlsHandshakeTimeoutSeconds": {
+          "label": "Upstream TLS handshake timeout (seconds)",
+          "hint": "Limits only the TLS handshake of the built-in upstream TLS client used for Claude Code and Codex/ChatGPT. Connecting, proxy CONNECT and established streams are not affected. 0, a negative number or blank disables it."
+        },
+        "sendKeepaliveBeforeFt": {
+          "label": "Keepalive before first token",
+          "hint": "Also send SSE heartbeats while waiting for the first token. Takes effect only when Keepalive Seconds is greater than 0."
+        },
+        "modelCatalogs": {
+          "title": "Model catalog sources",
+          "hint": "Each source is an http(s) URL or an absolute file path on the backend host. Leave blank to use the default catalog.",
+          "general": "General catalog",
+          "codex": "Codex catalog",
+          "devin": "Devin catalog",
+          "placeholder": "Default"
         }
       },
       "search": {
@@ -1540,6 +1637,8 @@
         "boolean_false": "false"
       },
       "validation": {
+        "invalid_server_id": "Enter a nonzero UUID with hyphens.",
+        "invalid_oauth_error_rules": "Check the status, matches and action for rule {{number}} in “{{channel}}”.",
         "invalid_trusted_proxies": "Each trusted proxy must be a valid IP address or CIDR.",
         "invalid_discovery_service_type": "Use _name._tcp: name must be 1–15 letters, digits or hyphens, with no leading or trailing hyphen.",
         "validation_blocked": "Fix validation errors before saving",
@@ -1553,6 +1652,7 @@
         "integer_range_0_65535": "Enter a whole number between 0 and 65535",
         "port_range": "Enter a valid port between 1 and 65535",
         "integer": "Enter a whole number",
+        "unsafe_integer_use_source": "This whole number is outside the range the visual editor can keep exactly. Edit this setting in YAML source mode.",
         "non_negative_integer": "Enter a non-negative whole number",
         "integer_range_1_3600": "Enter a whole number between 1 and 3600",
         "payload_invalid_number": "Enter a valid number",
@@ -1562,7 +1662,8 @@
         "payload_replace_invalid_positions": "Choose all messages of the selected role or enter a non-empty list of positive integer positions, not both.",
         "payload_replace_invalid_paths": "Enter at least one non-blank JSON path. Paths cannot be combined with a role, all, or positions.",
         "payload_replace_invalid_models": "Add at least one model with a non-empty name and valid conditions.",
-        "payload_replace_invalid_replacements": "Add at least one valid replacement. Literal sources cannot be empty. Regex uses Go RE2; an empty replacement deletes the matched text."
+        "payload_replace_invalid_replacements": "Add at least one valid replacement. Literal sources cannot be empty. Regex uses Go RE2; an empty replacement deletes the matched text.",
+        "invalid_catalog_source": "Enter an http(s) URL or an absolute file path."
       },
       "common": {
         "edit": "Edit",
@@ -1606,13 +1707,14 @@
     "hide_details": "Hide details"
   },
   "quota_management": {
+    "open_verification_link": "Open verification link",
     "search_label": "Search accounts",
     "search_placeholder": "Search by filename or email",
     "search_empty_title": "No matching accounts",
     "search_empty_desc": "Try another filename or email, or clear the search.",
     "search_clear": "Clear search",
     "title": "Quota Management",
-    "refresh_all_credentials": "Refresh all credentials",
+    "refresh_page_quotas": "Refresh quotas on this page",
     "sort_label": "Sort",
     "sort_default": "Default",
     "sort_soonest": "Soonest recovery",
@@ -1620,7 +1722,7 @@
     "meta_loaded": "{{count}} loaded",
     "meta_attention": "{{count}} need attention",
     "empty_title": "No quota-capable credentials",
-    "empty_desc": "Connect an Antigravity, Claude, Codex, xAI, or Kimi credential to track its quota here.",
+    "empty_desc": "Add an OAuth credential that supports quota checks to see its quota.",
     "windows_title": "Quota windows",
     "windows_span_weekly": "two weeks",
     "windows_span_session": "three days",
@@ -1713,7 +1815,7 @@
     "strategy_weighted_round_robin_desc": "Requests are split across the tier by weight.",
     "strategy_fill_first_desc": "One credential takes everything until it is unavailable, then the next.",
     "affinity_label": "Session affinity",
-    "affinity_desc": "Requests of one session stick to one credential, failing over when it becomes unavailable.",
+    "affinity_desc": "Requests of one session stick to one credential. Whether a failure moves the session to another credential follows the rebind setting in the Config Panel.",
     "retry_label": "Failover",
     "request_retry": "Retry rounds",
     "request_retry_desc": "Extra rounds after every credential fails in the first round.",
@@ -1912,8 +2014,12 @@
     "models_catalog_refresh_hint": "Update the shared model catalog to get the latest model information.",
     "models_catalog_refresh_success": "Model catalog updated.",
     "models_catalog_refresh_failed": "Model catalog update failed",
-    "title": "Management Center Info",
+    "title": "System Information",
     "about_title": "CLI Proxy API Management Center",
+    "models_search": "Search models or aliases",
+    "models_no_matches": "No matching models",
+    "other_models": "Other",
+    "copy_value": "Copy {{value}}",
     "models_title": "Available Models",
     "models_desc": "Click “Refresh list” to see the latest available models. If a new model is missing, try “Update model catalog”.",
     "models_loading": "Loading available models...",
@@ -1933,7 +2039,8 @@
     "clear_login_title": "Local Login Data",
     "clear_login_desc": "Clear locally saved login data and sign out.",
     "clear_login_button": "Clear login data",
-    "clear_login_confirm": "Clear local login data and sign out now?"
+    "clear_login_confirm": "Clear local login data and sign out now?",
+    "models_catalog_sources_link": "Catalog sources"
   },
   "notification": {
     "trusted_proxies_restart_required": "Trusted proxy settings saved. Restart the backend to apply them.",
@@ -1959,13 +2066,13 @@
   },
   "language": {
     "switch": "Language",
-    "chinese": "中文",
-    "chinese_tw": "Traditional Chinese (Taiwan)",
+    "chinese": "简体中文",
+    "chinese_tw": "繁體中文（台灣）",
     "english": "English",
     "russian": "Русский",
     "vietnamese": "Tiếng Việt",
     "korean": "한국어",
-    "turkish": "Turkish"
+    "turkish": "Türkçe"
   },
   "theme": {
     "switch": "Theme",
@@ -1987,6 +2094,43 @@
     "version": "Management UI Version"
   },
   "providersPage": {
+    "connections": {
+      "edit": "Edit connection",
+      "create": "Add connection",
+      "search": "Search by connection, key, URL or prefix…",
+      "keyCount_one": "{{count}} key",
+      "keyCount_other": "{{count}} keys",
+      "keysActive_one": "{{active}}/{{count}} key enabled",
+      "keysActive_other": "{{active}}/{{count}} keys enabled",
+      "disableKeys": "Disable all keys in “{{name}}”",
+      "enableKeys": "Enable all keys in “{{name}}”"
+    },
+    "nativeGroup": {
+      "defaults": "Connection defaults",
+      "description": "Keys inherit these settings unless they provide their own override. The base URL applies to every key.",
+      "name": "Connection name",
+      "headersJson": "Request headers (JSON object)",
+      "excluded": "Excluded models (one per line)",
+      "pool": "Connection pool",
+      "configurePool": "Configure connection pool",
+      "poolHint": "Adding a pool enables connection reuse by default. Connections are kept separately for each key. A timeout or limit of zero or less disables reuse.",
+      "poolEnabled": "Reuse connections",
+      "poolAuto": "Default (enabled)",
+      "poolTimeout": "Idle connection timeout",
+      "poolLimit": "Maximum idle connections per host",
+      "invalidLimit": "Maximum idle connections must be a safe integer.",
+      "modelNameRequired": "Enter an upstream name for each model.",
+      "disabled": "Disable this key group"
+    },
+    "groupActions": {
+      "search": "Search connections, keys, URLs, prefixes…",
+      "create": "Create connection",
+      "edit": "Edit connection",
+      "delete": "Delete connection",
+      "append": "Add key",
+      "confirm": "Delete connection “{{name}}” and all its keys ({{count}})?",
+      "settings": "Connection settings"
+    },
     "behavior": {
       "title": "Provider-specific behavior",
       "alphaSearch": "Enable Alpha Search",
@@ -2027,6 +2171,24 @@
       "removeModel": "Remove model",
       "modelName": "Model name",
       "modelAlias": "Alias (optional)"
+    },
+    "nativeKey": {
+      "routing": "Protocol settings",
+      "nativeToolSearch": "Trust custom endpoint for Anthropic native tool search",
+      "interactions": "Use Vertex Interactions API",
+      "openapi": "Use Vertex OpenAPI endpoint",
+      "location": "OpenAPI location",
+      "pool": "Connection pool",
+      "poolHint": "A custom block enables pooling unless disabled here or by the group. Blank fields inherit. A non-positive timeout or limit disables reuse.",
+      "reuse": "Reuse upstream connections",
+      "timeout": "Idle timeout (e.g. 5m)",
+      "maxIdle": "Maximum idle connections per host",
+      "invalidMaxIdle": "Maximum idle connections must be a safe integer.",
+      "empty": "Empty",
+      "valueSource": "{{field}}: value source",
+      "inheritHint": "Inherited fields follow the connection. Choose Empty to clear a value for this key, or Override to set your own.",
+      "disableKey": "Disable this key",
+      "disableShort": "Off"
     },
     "runtimePolicy": {
       "title": "Advanced runtime policy",
@@ -2088,7 +2250,9 @@
       "save": "Save",
       "create": "Create",
       "enable": "Enable",
-      "disable": "Disable"
+      "disable": "Disable",
+      "newFor": "New {{provider}}",
+      "addProvider": "Add provider"
     },
     "categories": {
       "title": "Providers",
@@ -2096,7 +2260,7 @@
       "activeCount": "{{active}}/{{total}} active"
     },
     "providerNames": {
-       "aiCodeMirror": "AIcodemirror",
+      "aiCodeMirror": "AIcodemirror",
       "meta": "Muse (Meta)",
       "gemini": "Gemini",
       "interactions": "Interactions API",
@@ -2111,12 +2275,6 @@
       "kimi": "Kimi"
     },
     "table": {
-      "key": "Key",
-      "baseUrl": "Base URL",
-      "prefix": "Prefix",
-      "models": "Models/Headers",
-      "status": "Status",
-      "actions": "Actions",
       "metrics": {
         "models": "Models",
         "keys": "Keys",
@@ -2125,15 +2283,15 @@
       "websocketsTag": "WebSockets",
       "cloakTag": "Cloak",
       "cliProfileTag": "CLI Profile",
-      "empty": "No resources yet, click \"New\" to add.",
-      "filterPlaceholder": "Search keys, URLs, prefixes…"
+      "filterPlaceholder": "Search keys, URLs, prefixes…",
+      "emptyBrand": "No {{provider}} configuration yet",
+      "noMatch": "No resources match the current filters"
     },
     "sponsor": {
       "protocolSummary": "Anthropic / OpenAI / Gemini / Codex API (Responses)",
       "detailHint": "{{provider}} is persisted into the matching API key configs by protocol; this view manages them together.",
       "registerLink": "Register here",
       "registerNow": "Register now",
-      "kimiPromo": "New users get API credit worth 10% of their first successful top-up, up to ¥1000. Offer ends September 30.",
       "dashboardLink": "Dashboard",
       "emptyRegisterHint": "No configuration yet.",
       "apiKeyHint": "This key is only written to the selected group/protocol config.",
@@ -2145,6 +2303,7 @@
       "usageInvalid": "Invalid key",
       "usageEmpty": "The endpoint returned no usage data.",
       "usageApiKeyRequired": "API key is required",
+      "ambiguousProtocols": "Multiple groups match {{protocols}}. Edit those groups in the corresponding provider editor instead.",
       "aggregationConflict": "This grouped provider contains multiple backend configs or OpenAI keys. Edit it in the source configuration to avoid data loss.",
       "partialMutationWarning": "The operation failed after one or more protocols may have been updated. The latest configuration was reloaded; review it before retrying.",
       "groupedKeysTitle": "Grouped keys",
@@ -2157,8 +2316,8 @@
       "urlMode": "{{provider}} URL",
       "urlHint": "All URLs use the same API conventions. Saving writes only the endpoint for the current grouped protocol.",
       "urlOptions": {
-         "aiCodeMirrorGlobal": "Global high-protection route",
-         "aiCodeMirrorDomestic": "Mainland China optimized route",
+        "aiCodeMirrorGlobal": "Global high-protection route",
+        "aiCodeMirrorDomestic": "Mainland China optimized route",
         "standard": "Standard URL",
         "direct": "Direct URL",
         "domestic": "China mainland route",
@@ -2167,8 +2326,8 @@
         "global": "Global"
       },
       "urlOptionDescriptions": {
-         "aiCodeMirrorGlobal": "A high-protection route for global access.",
-         "aiCodeMirrorDomestic": "A route optimized for mainland China networks.",
+        "aiCodeMirrorGlobal": "A high-protection route for global access.",
+        "aiCodeMirrorDomestic": "A route optimized for mainland China networks.",
         "domestic": "For users and workloads in mainland China; usually lower latency in mainland networks.",
         "overseas": "For overseas deployments, cross-border access, or workloads that need overseas models.",
         "mainlandChinaRecommended": "Recommended for users and workloads on mainland China networks.",
@@ -2195,14 +2354,6 @@
         "openai": "OpenAI Compatible",
         "gemini": "Gemini",
         "codexResponses": "Codex API (Responses)"
-      },
-      "double11": {
-        "badge": "Double 11 · Limited time",
-        "title": "{{provider}} Double 11 Top-up Bonus",
-        "description": "Top up on {{provider}} during the event and get an extra {{percent}}% of your top-up as bonus credit.",
-        "bonus": "Top-up bonus",
-        "cta": "Join now",
-        "ctaAria": "Join now: {{provider}} Double 11 top-up event (opens in a new tab)"
       }
     },
     "status": {
@@ -2296,7 +2447,15 @@
         "baseUrlRequired": "Base URL is required",
         "weightInteger": "Scheduling weight must be an integer",
         "weightMax": "Scheduling weight cannot exceed {{max}}"
-      }
+      },
+      "sections": {
+        "connection": "Connection",
+        "connectivity": "Connectivity test",
+        "routing": "Routing",
+        "advanced": "Advanced"
+      },
+      "headerName": "Header name",
+      "headerValue": "Header value"
     },
     "delete": {
       "title": "Delete resource",
@@ -2358,10 +2517,25 @@
         "selectAll": "Select all",
         "clear": "Clear",
         "empty": "No models configured yet"
-      }
+      },
+      "clearFilters": "Clear filters"
     },
     "modelCatalog": {
       "notLoaded": "Not loaded"
+    },
+    "card": {
+      "requests": "Requests"
+    },
+    "picker": {
+      "featured": "Quick connect",
+      "featuredBadge": "Recommended",
+      "oneKey": "One key for {{count}} protocols",
+      "official": "Official APIs",
+      "custom": "Custom",
+      "connect": "Connect",
+      "connected": "{{count}} connected",
+      "onboardingTitle": "Connect your first AI provider",
+      "moreQuickConnect": "More quick-connect partners"
     }
   },
   "claude_reset": {
@@ -2419,6 +2593,7 @@
     "intro": "Choose a Codex credential. After you authorize in the browser, SIWC will be bound to it.",
     "target": "Credential",
     "active": "Active",
+    "invalid": "Invalid",
     "bound": "Bound · inactive",
     "unbound": "Not bound",
     "expires": "Expires {{date}}",

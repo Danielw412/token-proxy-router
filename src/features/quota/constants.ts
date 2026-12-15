@@ -8,7 +8,9 @@ export const QUOTA_TAB_ORDER: readonly QuotaProviderType[] = [
   'xai',
   'kimi',
   'devin',
+  'copilot',
   'meta',
+  'google-ultra',
   'plugin',
 ];
 

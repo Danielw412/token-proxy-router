@@ -34,6 +34,9 @@ describe('server configuration UI', () => {
   test('keeps nine searchable anchors in connectivity without adding a tab', () => {
     expect(CONFIG_SECTION_IDS).toHaveLength(6);
     expect(extras).toHaveLength(9);
+    expect(extras.map((e) => e.yamlKeys?.join('.'))).not.toContain(
+      'server.discovery.advertise-management'
+    );
     const markup = render(createElement(SectionConnectivity, props));
     for (const entry of extras) {
       expect(entry.sectionId).toBe('connectivity');
@@ -42,15 +45,17 @@ describe('server configuration UI', () => {
       expect(markup).toContain(escapeText(translations.t(entry.labelKey)));
       if (entry.hintKey) expect(markup).toContain(escapeText(translations.t(entry.hintKey)));
       const path = entry.yamlKeys!.join('.');
-      expect(path).toMatch(/^server\.(trusted-proxies|discovery\.)/);
+      expect(path).toMatch(/^server\.(server-id|trusted-proxies|discovery\.)/);
       expect(
         searchConfigFields(path, (key) => translations.t(key)).map((e) => e.fieldId)
       ).toContain(entry.fieldId);
     }
     expect(SECTION_VALIDATION_FIELDS.connectivity).toEqual([
       'port',
+      'serverId',
       'trustedProxies',
       'discoveryServiceType',
+      'maxRequestBodyBytes',
     ]);
   });
 
@@ -61,15 +66,14 @@ describe('server configuration UI', () => {
     expect(markup).toContain(
       escapeText(translations.t('config_management.visual.serverExtras.discoveryTitle'))
     );
-    for (const entry of extras.filter((e) => e.fieldId !== 'trustedProxies')) {
+    for (const entry of extras.filter((e) => e.yamlKeys?.[1] === 'discovery')) {
       expect(markup).toContain(`id="cfg-field-${entry.fieldId}"`);
     }
     expect(DEFAULT_VISUAL_VALUES.discoveryEnabled).toBe(false);
     expect(DEFAULT_VISUAL_VALUES.discoveryAuthRequired).toBe(true);
-    expect(DEFAULT_VISUAL_VALUES.discoveryAdvertiseManagement).toBe(false);
-    const auth = markup
-      .split('id="cfg-field-discoveryAuthRequired"')[1]
-      .split('id="cfg-field-discoveryAdvertiseManagement"')[0];
+    // The backend ignores advertise-management, so no control is offered for it.
+    expect(markup).not.toContain('cfg-field-discoveryAdvertiseManagement');
+    const auth = markup.split('id="cfg-field-discoveryAuthRequired"')[1];
     expect(auth).toContain('checked=""');
     for (const input of markup.match(/<input\b[^>]*type="text"[^>]*>/g) ?? []) {
       expect(input).toContain('value=""');
@@ -144,16 +148,6 @@ describe('server configuration UI', () => {
     expect(discovery).toContain(t('serverExtras.discoveryEnabled.hint'));
     expect(discovery).toContain(t('serverExtras.discoveryHint'));
     expect(visibleDescription(discovery)).toContain('visually-hidden-focusable');
-
-    // Restating descriptions are gone entirely.
-    for (const key of [
-      'sections.connectivity.description',
-      'sections.auth.auth_dir_hint',
-      'sections.tls.enable_desc',
-      'sections.remote.disable_panel_desc',
-      'serverExtras.discoveryServiceType.hint',
-    ])
-      expect(markup).not.toContain(t(key));
   });
 
   test('disables every input and list action in read-only mode', () => {

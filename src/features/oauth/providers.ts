@@ -6,8 +6,10 @@ import {
 } from '@/features/providers/kimi';
 import type { PluginListEntry } from '@/types';
 import iconMeta from '@/assets/icons/meta.svg';
+import iconCopilot from '@/assets/icons/copilot.svg';
 import iconCodex from '@/assets/icons/codex.svg';
 import iconClaude from '@/assets/icons/claude.svg';
+import iconGemini from '@/assets/icons/gemini.svg';
 import iconAntigravity from '@/assets/icons/antigravity.svg';
 // 赞助卡用的 App 图标版：K 与蓝点等比内缩进方块，蓝点不再顶出圆角
 import iconKimiTileBlack from '@/assets/icons/kimi-tile-black.svg';
@@ -88,6 +90,14 @@ export const OAUTH_PROVIDERS: BuiltInOAuthProviderCard[] = [
   },
   {
     kind: 'builtin',
+    id: 'copilot',
+    label: 'GitHub Copilot',
+    titleKey: 'auth_login.copilot_oauth_title',
+    icon: iconCopilot,
+    flow: 'device',
+  },
+  {
+    kind: 'builtin',
     id: 'meta',
     label: 'Muse (Meta)',
     titleKey: 'auth_login.meta_oauth_title',
@@ -121,6 +131,14 @@ export const OAUTH_PROVIDERS: BuiltInOAuthProviderCard[] = [
   },
   {
     kind: 'builtin',
+    id: 'google-ultra',
+    label: 'Google(SIWG)',
+    titleKey: 'auth_login.google_ultra_oauth_title',
+    icon: iconGemini,
+    flow: 'browser',
+  },
+  {
+    kind: 'builtin',
     id: 'xai',
     label: 'xAI',
     titleKey: 'auth_login.xai_oauth_title',
@@ -145,6 +163,7 @@ export const CALLBACK_SUPPORTED = new Set<string>([
   'codex',
   'anthropic',
   'antigravity',
+  'google-ultra',
   'xai',
   'devin',
 ]);

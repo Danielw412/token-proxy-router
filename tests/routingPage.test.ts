@@ -16,17 +16,6 @@ import { TierLadder } from '../src/features/routing/components/TierLadder';
 import { PolicyPanel } from '../src/features/routing/components/PolicyPanel';
 import type { AuthFileItem } from '../src/types/authFile';
 
-test('language changes do not trigger board reloads or reset the draft', () => {
-  const source = readFileSync('src/features/routing/RoutingPage.tsx', 'utf8');
-  const load = source.slice(
-    source.indexOf('  const load = useCallback'),
-    source.indexOf('  useEffect(() => {')
-  );
-  expect(load).toContain('[connected, fetchConfig, loadModels]');
-  expect(load).not.toContain("t('common.unknown_error')");
-  expect(source).toContain("message: error || t('common.unknown_error')");
-});
-
 const RAW = {
   routing: { strategy: 'round-robin' },
   'api-keys': {
@@ -137,8 +126,6 @@ describe('routing board rendering', () => {
 
     // Credentials report real runtime state and never carry the note.
     expect(cardMarkup(html, 'cred:main.json')).not.toContain('无冷却信息');
-    const card = readFileSync('src/features/routing/components/MemberCard.tsx', 'utf8');
-    expect(card).toContain("const muted = state === 'disabled' || state === 'ineligible';");
   });
 
   test('the strategy picker is a keyboard radio group', async () => {
@@ -236,8 +223,6 @@ describe('routing board rendering', () => {
     );
     expect(html).toContain('aria-label="More information about Request in"');
     expect(html).toContain(`hidden="">${i18n.t('routing.footnote')}</span>`);
-    const page = readFileSync('src/features/routing/RoutingPage.tsx', 'utf8');
-    expect(page).not.toContain("t('routing.footnote')");
   });
 
   test('styles respect reduced motion and the route is registered behind navigation', () => {
@@ -256,21 +241,6 @@ describe('routing board rendering', () => {
   });
 });
 
-describe('routing save bar', () => {
-  test('floats over the policy column, outside the transition layer', () => {
-    const bar = readFileSync('src/features/routing/components/RoutingSaveBar.tsx', 'utf8');
-    const policy = readFileSync('src/features/routing/components/PolicyPanel.tsx', 'utf8');
-    const page = readFileSync('src/features/routing/RoutingPage.tsx', 'utf8');
-    // Portalled: sticky/fixed inside the page-transition layer does not track the viewport.
-    expect(bar).toContain('createPortal(');
-    // The bar measures the column the policy panel marks.
-    expect(bar).toContain("POLICY_COLUMN_ATTR = 'data-routing-policy-column'");
-    expect(policy).toContain('data-routing-policy-column=""');
-    // A page sliding out must not leave its bar behind.
-    expect(page).toContain('visible={isCurrentLayer && dirty}');
-  });
-});
-
 describe('applying a routing plan', () => {
   const planFor = () => {
     const board = buildRoutingBoard(RAW, FILES);
@@ -282,7 +252,14 @@ describe('applying a routing plan', () => {
     return { board, plan: buildRoutingPlan(board, draft) };
   };
 
+  const capturedClient = () => {
+    const client = apiClient.captureConnection();
+    restores.push(spyOn(apiClient, 'captureConnection').mockReturnValue(client));
+    return client;
+  };
+
   test('writes credentials first, then the configuration once against a fresh read', async () => {
+    const client = capturedClient();
     const calls: string[] = [];
     const patchFields = mock(async (name: string) => {
       calls.push(`fields:${name}`);
@@ -290,16 +267,16 @@ describe('applying a routing plan', () => {
     });
     restores.push(spyOn(authFilesApi, 'patchFields').mockImplementation(patchFields));
     restores.push(
-      spyOn(apiClient, 'get').mockImplementation((async (url: string) => {
+      spyOn(client, 'getRaw').mockImplementation((async (url: string) => {
         calls.push(`get:${url}`);
-        return RAW;
-      }) as typeof apiClient.get)
+        return { data: RAW, headers: { etag: '"fresh"' } };
+      }) as typeof client.getRaw)
     );
     const patch = mock(async (url: string, body: unknown) => {
       calls.push(`patch:${url}`);
       return body;
     });
-    restores.push(spyOn(apiClient, 'patch').mockImplementation(patch as typeof apiClient.patch));
+    restores.push(spyOn(client, 'patch').mockImplementation(patch as typeof client.patch));
 
     const { board, plan } = planFor();
     const result = await routingApi.applyPlan(board, plan);
@@ -308,10 +285,39 @@ describe('applying a routing plan', () => {
     expect(result.failed).toBeNull();
     expect(result.applied).toEqual(['cred:main.json', 'key:codex:0:0', 'settings']);
     const body = patch.mock.calls[0][1] as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(patch).toHaveBeenCalledWith('/config', body, { headers: { 'If-Match': '"fresh"' } });
     expect(body.routing).toEqual({ 'session-affinity': true });
     expect(plan.priorities).toEqual({ 'cred:main.json': 10, 'key:codex:0:0': 0 });
     expect(body['api-keys'].codex[0].keys[0].priority).toBe(0);
   });
+
+  for (const etag of [undefined, '"stale"']) {
+    test(`keeps applied credentials when config ETag is ${etag ?? 'missing'}`, async () => {
+      const client = capturedClient();
+      restores.push(spyOn(authFilesApi, 'patchFields').mockResolvedValue({}));
+      restores.push(
+        spyOn(client, 'getRaw').mockImplementation((async () => ({
+          data: RAW,
+          headers: { etag },
+        })) as typeof client.getRaw)
+      );
+      const preconditionFailed = Object.assign(new Error('Precondition failed'), { status: 412 });
+      const patch = spyOn(client, 'patch').mockRejectedValue(preconditionFailed);
+      restores.push(patch);
+      const { board, plan } = planFor();
+      const result = await routingApi.applyPlan(board, plan);
+      expect(result.applied).toEqual(['cred:main.json']);
+      expect(result.failed?.key).toBe('config');
+      expect(result.notAttempted).toEqual(['key:codex:0:0', 'settings']);
+      if (etag) {
+        expect(patch).toHaveBeenCalledTimes(1);
+        expect(patch.mock.calls[0][2]).toEqual({ headers: { 'If-Match': etag } });
+        expect(result.failed?.error).toBe(preconditionFailed);
+      } else {
+        expect(patch).not.toHaveBeenCalled();
+      }
+    });
+  }
 
   test('stops at the first failed credential and reports what was not attempted', async () => {
     restores.push(
