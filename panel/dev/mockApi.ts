@@ -262,6 +262,10 @@ const handleTpr = async (
       if (typeof body.strategy === 'string') pool().strategy = body.strategy;
       if (typeof body.manual_fallback === 'string') pool().fallback = body.manual_fallback;
       if (Array.isArray(body.reserve_accounts)) pool().reserve = body.reserve_accounts as string[];
+      if (body.account_limits && typeof body.account_limits === 'object') {
+        const current = pool();
+        current.limits = { ...current.limits, ...body.account_limits };
+      }
       if (Array.isArray(body.disabled_accounts)) pool().disabled = body.disabled_accounts as string[];
     }
     send(res, 200, {

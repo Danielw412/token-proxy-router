@@ -47,6 +47,16 @@ func rankPreset(strategy string) []string {
 	}
 }
 
+// AccountLimit reserves a percentage of each provider window. Zero disables it.
+type AccountLimit struct {
+	Short int `json:"short" yaml:"short"`
+	Long  int `json:"long" yaml:"long"`
+}
+
+func (l AccountLimit) Valid() bool {
+	return l.Short >= 0 && l.Short <= 100 && l.Long >= 0 && l.Long <= 100
+}
+
 // Settings are the user-tunable knobs of one pool. They live in the data folder,
 // not config.yaml, and are hot-applied through the settings API.
 type Settings struct {
@@ -77,7 +87,8 @@ type Settings struct {
 	// share the lowest priority.
 	AccountOrder []string `yaml:"account_order" json:"account_order"`
 	// ReserveAccounts are only used automatically when no normal account is healthy.
-	ReserveAccounts []string `yaml:"reserve_accounts" json:"reserve_accounts"`
+	ReserveAccounts []string                `yaml:"reserve_accounts" json:"reserve_accounts"`
+	AccountLimits   map[string]AccountLimit `yaml:"account_limits,omitempty" json:"account_limits,omitempty"`
 	// DisabledAccounts are never chosen by automatic routing (manual pin still works).
 	DisabledAccounts []string `yaml:"disabled_accounts" json:"disabled_accounts"`
 	// ManualFallback decides what happens when the pinned account is unavailable:
@@ -267,6 +278,17 @@ func (s Settings) Normalize(warnings []string) (Settings, []string) {
 	default:
 		warnings = append(warnings, fmt.Sprintf("unknown window_start_effort %q; using %s", s.WindowStartEffort, DefaultStarterEffort))
 		s.WindowStartEffort = DefaultStarterEffort
+	}
+	if len(s.AccountLimits) > 0 {
+		limits := make(map[string]AccountLimit)
+		for id, limit := range s.AccountLimits {
+			if strings.TrimSpace(id) == "" || !limit.Valid() {
+				warnings = append(warnings, "Ignored invalid account limit")
+			} else if limit != (AccountLimit{}) {
+				limits[id] = limit
+			}
+		}
+		s.AccountLimits = limits
 	}
 	s.AccountOrder = dedupe(s.AccountOrder)
 	s.ReserveAccounts = dedupe(s.ReserveAccounts)

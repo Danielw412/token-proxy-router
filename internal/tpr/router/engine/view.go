@@ -157,7 +157,7 @@ func (e *Engine) View(historyLimit int) View {
 	case e.st.Mode == ModeManual && e.st.Pinned != "":
 		// Same rule as Pick: a pin is honoured whenever the proxy offers the
 		// account, even if the router believes its quota is exhausted.
-		if e.hostOK(e.st.Pinned, now) {
+		if e.hostOK(e.st.Pinned, now) && !e.atLimit(e.st.Pinned, now) {
 			v.Routing = e.st.Pinned
 			v.RoutingNote = "Pinned manually"
 			if a := e.st.Accounts[e.st.Pinned]; a != nil && a.BlockedUntil.After(now) {
@@ -168,6 +168,13 @@ func (e *Engine) View(historyLimit int) View {
 		} else if ranked := e.rank(e.knownIDs(), now, ""); len(ranked) > 0 {
 			v.Routing = ranked[0]
 			v.RoutingNote = "Pinned account unavailable — routing automatically until it returns"
+		} else if e.atLimit(e.st.Pinned, now) {
+			v.RoutingNote = "Pinned account reached its usage limit"
+		}
+	case e.atLimit(e.st.Active, now):
+		v.RoutingNote = "Account usage limit reached"
+		if ranked := e.rank(e.knownIDs(), now, ""); len(ranked) > 0 {
+			v.Routing = ranked[0]
 		}
 	default:
 		v.Routing = e.st.Active
@@ -205,6 +212,8 @@ func (e *Engine) View(historyLimit int) View {
 		switch {
 		case av.Role == RoleOff:
 			av.State, av.Detail = "off", "Excluded from automatic routing"
+		case e.atLimit(id, now):
+			av.State, av.Detail = "limited", "Reserved quota reached"
 		case a.BlockedUntil.After(now):
 			av.State = "exhausted"
 			av.BlockedUntil = a.BlockedUntil

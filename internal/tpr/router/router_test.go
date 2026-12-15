@@ -462,6 +462,23 @@ func TestStartWindowSendsOneRequestLockedToTheAccountAndHonoursRunningWindows(t 
 	}
 }
 
+func TestStartWindowHonoursWeeklyLimitAfterRefresh(t *testing.T) {
+	r, host := newTestRouter(t)
+	pool := r.Pool("claude")
+	const id = "claude-a.json"
+	settings, _ := pool.Engine.Settings()
+	settings.AccountLimits = map[string]engine.AccountLimit{id: {Long: 5}}
+	pool.Engine.Configure(settings, nil)
+	now := time.Now()
+	host.quota[id] = engine.Quota{ObservedAt: now, Source: "poll",
+		Short: &engine.Window{WindowMinutes: 300, ObservedAt: now, NotStarted: true},
+		Long:  &engine.Window{UsedPercent: 95, WindowMinutes: 10080, ResetAt: now.Add(time.Hour), ObservedAt: now}}
+	res := pool.startWindow(context.Background(), engine.StartPlan{Account: id, Source: engine.SourceNow})
+	if res.Status != engine.StartFailed || len(host.executed) != 0 {
+		t.Fatalf("window start bypassed weekly minimum: %+v", res)
+	}
+}
+
 func TestStarterBodyPerProvider(t *testing.T) {
 	body, headers := starterBody("claude", "m", "none", "one-off")
 	var claude map[string]any
@@ -625,6 +642,22 @@ func TestRouterAPIContract(t *testing.T) {
 		t.Fatalf("refresh: %d", code)
 	}
 
+	const limitsPath = "/tpr/router/settings?provider=claude"
+	for _, body := range []string{
+		`{"account_limits":{"claude-a.json":{"short":10,"long":5}}}`,
+		`{"account_limits":{"claude-b.json":{"long":20}}}`,
+		`{"account_limits":{"claude-b.json":{"short":0,"long":0}}}`,
+	} {
+		if status, _ := call(t, e, http.MethodPatch, limitsPath, body); status != 200 {
+			t.Fatalf("limits patch: %d", status)
+		}
+	}
+	if status, _ := call(t, e, http.MethodPatch, limitsPath, `{"account_limits":{"claude-a.json":{"short":101}}}`); status != 400 {
+		t.Fatalf("invalid limit: %d", status)
+	}
+	if saved, _ := loadSettings("claude"); len(saved.AccountLimits) != 1 || saved.AccountLimits["claude-a.json"] != (engine.AccountLimit{Short: 10, Long: 5}) {
+		t.Fatalf("saved limits: %v", saved.AccountLimits)
+	}
 	code, out = call(t, e, http.MethodPatch, "/tpr/router/settings?provider=claude",
 		`{"switch_threshold_percent":999,"rank_by":["most_remaining"],"disabled_accounts":["claude-b.json"]}`)
 	if code != 200 {

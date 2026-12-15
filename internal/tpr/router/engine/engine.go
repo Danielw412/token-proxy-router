@@ -453,6 +453,14 @@ func (e *Engine) pickLocked(req PickRequest, offered []string, others int) (res 
 		return PickResult{Reason: "pinned auth unavailable"}
 	}
 
+	// A reserve is an explicit exclusion, including for manual pins and lenient picks.
+	limited := false
+	for id := range avail {
+		if e.atLimit(id, now) {
+			delete(avail, id)
+			limited = true
+		}
+	}
 	if e.st.Mode == ModeManual && e.st.Pinned != "" {
 		pin := e.st.Pinned
 		if avail[pin] {
@@ -488,6 +496,9 @@ func (e *Engine) pickLocked(req PickRequest, offered []string, others int) (res 
 	}
 	if others > 0 {
 		return PickResult{Reason: "no routable account; deferring to upstream selection"}
+	}
+	if limited {
+		return PickResult{Handled: true, Reject: true, RejectCode: "quota_router_no_account", RejectReason: "token-proxy-router: every available account is Off or at its configured usage limit"}
 	}
 	return PickResult{
 		Handled: true, Reject: true, RejectCode: "quota_router_no_account",
@@ -600,9 +611,11 @@ func (e *Engine) decide(family string, avail map[string]bool, now time.Time) (st
 		// outage move the session now. A model-specific limit or a short host
 		// cooldown/retry exclusion only detours this request: the binding (and
 		// its cache) survives for detourGrace.
-		if blocked || off || !e.hostEnabled(x, now) || e.hostDownLong(x, now) {
+		if blocked || off || e.atLimit(x, now) || !e.hostEnabled(x, now) || e.hostDownLong(x, now) {
 			why := "unavailable in the proxy"
 			switch {
+			case e.atLimit(x, now):
+				why = "account usage limit reached"
 			case off:
 				why = "set to Off for automatic routing"
 			case !e.hostEnabled(x, now):
@@ -741,6 +754,8 @@ func (e *Engine) evaluateActive(now time.Time) {
 	switch {
 	case e.settings.Role(cur) == RoleOff:
 		emergency = "disabled for automatic routing"
+	case e.atLimit(cur, now):
+		emergency = "account usage limit reached"
 	case e.isBlocked(cur, now):
 		emergency = "quota exhausted"
 		if a := e.st.Accounts[cur]; a != nil && a.BlockReason != "" {
@@ -985,8 +1000,31 @@ func (e *Engine) anyUnknown(ids []string, now time.Time) bool {
 	return false
 }
 
+// AtLimit checks the latest readings after a window starter refreshes quota.
+func (e *Engine) AtLimit(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.atLimit(id, e.now())
+}
+
+func (e *Engine) atLimit(id string, now time.Time) bool {
+	limit, ok := e.settings.AccountLimits[id]
+	a := e.st.Accounts[id]
+	if !ok || a == nil || a.Quota == nil {
+		return false
+	}
+	reached := func(w *Window, floor int) bool {
+		if w == nil || floor == 0 {
+			return false
+		}
+		remaining, _ := w.Remaining(now)
+		return remaining <= float64(floor)
+	}
+	return reached(a.Quota.Short, limit.Short) || reached(a.Quota.Long, limit.Long)
+}
+
 func (e *Engine) usableAuto(id string, now time.Time) bool {
-	return e.settings.Role(id) != RoleOff && !e.isBlocked(id, now) && e.hostOK(id, now)
+	return e.settings.Role(id) != RoleOff && !e.atLimit(id, now) && !e.isBlocked(id, now) && e.hostOK(id, now)
 }
 
 func (e *Engine) roleRank(id string) int {

@@ -20,7 +20,7 @@ provider pool (`codex`, `claude`). User-facing behaviour is in
 
 - **Never fail a request because of the router.** A panic, bad data or missing state
   returns not-handled, so upstream selection decides. Rejections are only for explicit
-  user choices: a strict pin, every account Off, a pause past its limit.
+  user choices: a strict pin, every account Off or at a configured usage limit, a pause past its limit.
 - **`Engine.Pick` runs on every request under one mutex.** In-memory work only: no I/O,
   logging or calls out. The only deliberate wait is `Pool.Hold`, outside the lock.
 - **Tokens stay in the executors.** `managerHost` calls the manager's `HttpRequest`,

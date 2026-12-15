@@ -43,7 +43,7 @@ count as one conversation and always share one account.
   account actually has more);
 - hit a usage limit;
 - was removed or disabled, or has been unavailable for several minutes;
-- was set to Off.
+- was set to Off or reached a configured usage limit.
 
 **Switching back**, with `switch_back` on, when a better-ranked account clearly wins,
 has at least `switch_threshold_percent + switch_back_margin_percent` left, and
@@ -76,13 +76,29 @@ counts when it ranks first. This is what stops the router flapping.
 - **Use now** makes an account current and stays automatic from there.
 - **Pin** sends everything to one account, including conversations already running on
   another. Choose the account under *Route all traffic through* at the top of the Routing
-  page, or with *Pin* on its row. An open Codex WebSocket finishes on its account first.
+  page, or with *More → Pin* on its row. An open Codex WebSocket finishes on its account first.
   If the pinned account becomes unavailable, `manual_fallback` decides: `auto` routes
   automatically until it returns, `strict` rejects requests.
 - **Automatic** returns to automatic routing.
 - **Roles.** *Normal*; *Reserve* (`reserve_accounts`) is used automatically only when no
   normal account has quota; *Off* (`disabled_accounts`) is never chosen automatically,
   though you can still pin it.
+
+## Account usage limits
+
+On **Routing**, choose **More → Usage limits** on the account row. To keep 10% of
+the rolling 5-hour quota and 5% of the weekly quota, enter **10** and **5**, then
+save. Set either value to **0** to disable that limit.
+
+When either reported balance reaches its minimum, new requests, including those
+from warm conversations, move to another account. Window starts also stop. A pin
+follows its usual fallback rule. If all offered accounts are Off or limited, the
+request is rejected. The account becomes eligible again when both windows clear
+their limits, including after a reset.
+
+The router uses the latest available readings. A missing reading does not block
+traffic. Reports can lag, and in-flight requests and already committed WebSockets
+can spend more, so leave a margin if you need a specific amount left.
 
 ## Pause and slow down
 
@@ -176,7 +192,7 @@ The router never spends a reset that is not about to expire. Use the Quota page 
 
 If the router fails in any way (a bug, bad data, a missing file), the upstream server's own
 selection takes over for that request. The router only rejects a request for something you
-chose: a strict pin, every account set to Off, or a pause past its limit. It only routes
+chose: a strict pin, every account Off or at its usage limit, or a pause past its limit. It only routes
 among credentials the server already offers, and never hides which account is used.
 
 ## How Claude and Codex differ
@@ -214,6 +230,7 @@ take routing offline.
 | `cache_warm_minutes` | `30` | 0–1440 | How long an idle conversation keeps its account (an estimate of the prompt-cache lifetime). |
 | `account_order` | `[]` | | Account IDs, most preferred first. Unlisted accounts share the lowest position. |
 | `reserve_accounts` | `[]` | | Used automatically only when no normal account has quota. |
+| `account_limits` | `{}` | 0–100 | Minimum remaining percentages by account ID, with `short` and `long` windows. |
 | `disabled_accounts` | `[]` | | Off: never chosen automatically. You can still pin them. |
 | `manual_fallback` | `auto` | `auto`, `strict` | When the pinned account is unavailable: route automatically, or reject. |
 | `quota_poll_minutes` | `10` | 0, or 2–1440 | How often idle accounts are checked. `0` uses live traffic and explicit refreshes only. |

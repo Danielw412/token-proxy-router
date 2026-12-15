@@ -645,6 +645,22 @@ func TestEndToEnd(t *testing.T) {
 		}
 	})
 
+	t.Run("a saved limit moves a warm session", func(t *testing.T) {
+		first, code := s.codex("limited-session")
+		if code != 200 || first == "" {
+			t.Fatalf("first request: %d", code)
+		}
+		setMinimum := func(percent int) {
+			s.mgmtJSON(http.MethodPatch, "/router/settings?provider=codex",
+				fmt.Sprintf(`{"account_limits":{%q:{"long":%d}}}`, first, percent), &map[string]any{})
+		}
+		setMinimum(95)
+		defer setMinimum(0)
+		if next, status := s.codex("limited-session"); status != 200 || next == first || next == "" {
+			t.Fatalf("expected another account, got %q (%d)", next, status)
+		}
+	})
+
 	t.Run("quota exhaustion switches accounts", func(t *testing.T) {
 		current, _ := s.codex("exhaust-a")
 		victim, spare := s.alice, s.bob
