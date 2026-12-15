@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.15
+
+### Added
+
+- Per-account usage limits. Under Routing → More → Usage limits, set a minimum remaining
+  percentage for the 5-hour window, the weekly window or both. The router moves off an account
+  once either balance reaches its minimum and returns when quota recovers. Pin and Unpin moved
+  into the same More menu.
+
+### Changed
+
+- Synced upstream server v8.1.27 and panel v1.29.7.
+
 ## v1.0.14
 
 ### Added
