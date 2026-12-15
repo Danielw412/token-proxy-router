@@ -1,5 +1,10 @@
+import {
+  readOAuthErrorRules,
+  writeOAuthErrorRules,
+  invalidOAuthRule,
+} from '@/features/config/visualOAuthErrorRules';
 import { useCallback, useMemo, useReducer } from 'react';
-import { isAlias, isMap, isScalar, isSeq, parse as parseYaml, parseDocument } from 'yaml';
+import { isAlias, isMap, isScalar, isSeq, parseDocument } from 'yaml';
 import type { Node, Pair, YAMLMap, YAMLSeq } from 'yaml';
 import type {
   DisableImageGenerationMode,
@@ -18,6 +23,12 @@ import type {
   PayloadParamValidationErrorCode,
 } from '@/types/visualConfig';
 import { DEFAULT_VISUAL_VALUES, isPayloadReplaceRole } from '@/types/visualConfig';
+import {
+  parseConfigDocument,
+  serializeConfigHead,
+  splitConfigStream,
+  validateConfigStream,
+} from '@/services/api/configYaml';
 import { assertConfigListsUnchanged, ConfigDraftConflictError } from '@/services/api/configPatch';
 import {
   ADDITION_FIELDS,
@@ -34,6 +45,8 @@ import {
   writeVisualServer,
   validateVisualServer,
 } from '@/features/config/visualConfigServer';
+import { assertPortable, prepareParents } from '@/features/config/visualYamlStructure';
+import { readConfigBoolean } from '@/features/config/visualConfigBoolean';
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -158,6 +171,65 @@ function setStringListInDoc(doc: YamlDocument, path: YamlPath, values: string[])
   if (docHas(doc, path)) deletePathInDoc(doc, path);
 }
 
+function writeClientKeys(doc: YamlDocument, keys: string[]): void {
+  const path = ['access', 'api-keys'];
+  if (!keys.length) {
+    if (doc.hasIn(path)) doc.deleteIn(path);
+    return;
+  }
+  const seq = doc.getIn(path, true);
+  if (!isSeq(seq) || seq.anchor) {
+    doc.setIn(path, keys);
+    return;
+  }
+
+  // Reserve existing nodes by value first. A deletion can shift every later index;
+  // their quotes and comments belong to those keys, not to their old positions.
+  const indices = new Map<string, number[]>();
+  const finalAnchorIndex = new Map<string, number>();
+  for (let i = seq.items.length - 1; i >= 0; i--) {
+    const item = seq.items[i];
+    if (isScalar(item) && item.anchor && !finalAnchorIndex.has(item.anchor)) {
+      finalAnchorIndex.set(item.anchor, i);
+    }
+    if (!isScalar(item) || typeof item.value !== 'string') continue;
+    if (item.tag && item.tag !== 'tag:yaml.org,2002:str') continue;
+    const bucket = indices.get(item.value);
+    if (bucket) bucket.push(i);
+    else indices.set(item.value, [i]);
+  }
+  const matches = keys.map((key) => indices.get(key)?.pop());
+  const reserved = new Set(matches);
+  const seenFinalAnchors = new Set<string>();
+  seq.items = keys.map((key, index) => {
+    const match = matches[index];
+    if (match !== undefined) {
+      const item = seq.items[match];
+      if (isScalar(item) && item.anchor) {
+        // Aliases after the list resolve to the last definition, not the first.
+        // An earlier definition moved past it must not shadow it. In-list aliases
+        // are emitted as ordinary key strings, so they do not need the old name.
+        if (finalAnchorIndex.get(item.anchor) === match) seenFinalAnchors.add(item.anchor);
+        else if (seenFinalAnchors.has(item.anchor)) delete item.anchor;
+      }
+      return item;
+    }
+    const previous = seq.items[index];
+    if (!reserved.has(index) && isScalar(previous) && !previous.anchor) {
+      // A non-string tag or numeric format would be serialized with the new key.
+      if (
+        typeof previous.value !== 'string' ||
+        (previous.tag && previous.tag !== 'tag:yaml.org,2002:str')
+      ) {
+        return preserveNodeComments(previous, doc.createNode(key));
+      }
+      previous.value = key;
+      return previous;
+    }
+    return doc.createNode(key);
+  });
+}
+
 function setIntFromStringInDoc(doc: YamlDocument, path: YamlPath, value: unknown): void {
   const safe = typeof value === 'string' ? value : '';
   const trimmed = safe.trim();
@@ -251,6 +323,9 @@ export function getVisualConfigValidationErrors(
   return {
     ...validateVisualAdditions(values, dirtyFields),
     ...validateVisualServer(values),
+    oauthErrorRules: invalidOAuthRule(values.oauthErrorRules)
+      ? 'invalid_oauth_error_rules'
+      : undefined,
     port: getPortError(values.port),
     errorLogsMaxFiles: getNonNegativeIntegerError(values.errorLogsMaxFiles),
     logsMaxTotalSizeMb: getNonNegativeIntegerError(values.logsMaxTotalSizeMb),
@@ -1029,7 +1104,6 @@ function syncStringSequence(
   doc: YamlDocument,
   map: YAMLMap,
   key: string,
-  baseline: string[] | undefined,
   desired: string[] | undefined,
   normalize = (value: string) => value.trim()
 ): void {
@@ -1040,7 +1114,11 @@ function syncStringSequence(
   }
 
   const seq = ensureSeqValue(doc, map, key);
-  const available = (baseline ?? []).map((value, index) => ({ value: normalize(value), index }));
+  // Match actual nodes: the visual baseline omits blank rows, so its indices need not align.
+  const available = seq.items.map((node, index) => {
+    const scalar = isAlias(node) ? node.resolve(doc) : node;
+    return { value: isScalar(scalar) ? normalize(String(scalar.value ?? '')) : '', index };
+  });
   const used = new Set<number>();
   const items = values.map((value) => {
     const match = available.find((item) => item.value === value && !used.has(item.index));
@@ -1208,8 +1286,8 @@ function syncPayloadModels(
 
     syncConditionSequence(doc, modelMap, 'match', prior?.match, model.match);
     syncConditionSequence(doc, modelMap, 'not-match', prior?.notMatch, model.notMatch);
-    syncStringSequence(doc, modelMap, 'exist', prior?.exist, model.exist);
-    syncStringSequence(doc, modelMap, 'not-exist', prior?.notExist, model.notExist);
+    syncStringSequence(doc, modelMap, 'exist', model.exist);
+    syncStringSequence(doc, modelMap, 'not-exist', model.notExist);
     return modelMap;
   });
   replaceSequenceItems(seq, items);
@@ -1279,7 +1357,7 @@ function syncPayloadReplaceSequence(
           !mapPair(target, 'paths') ||
           JSON.stringify(prior?.target.paths) !== JSON.stringify(paths)
         ) {
-          syncStringSequence(doc, target, 'paths', prior?.target.paths, paths, (path) => path);
+          syncStringSequence(doc, target, 'paths', paths, (path) => path);
         }
       } else {
         deleteMapValue(target, 'paths');
@@ -1340,7 +1418,7 @@ function syncPayloadFilterSequence(
     const ruleMap = isMap(existing) ? existing : (doc.createNode({}) as YAMLMap);
     const prior = baseline.find((candidate) => candidate.id === rule.id);
     syncPayloadModels(doc, ruleMap, prior?.models ?? [], rule.models);
-    syncStringSequence(doc, ruleMap, 'params', prior?.params, rule.params);
+    syncStringSequence(doc, ruleMap, 'params', rule.params);
     return ruleMap;
   });
   replaceSequenceItems(seq, items);
@@ -1533,6 +1611,13 @@ function getNextDirtyFields(
     }
   };
 
+  if (Object.prototype.hasOwnProperty.call(patch, 'oauthErrorRules')) {
+    updateDirty(
+      'oauthErrorRules',
+      withoutEditorIds(nextValues.oauthErrorRules) ===
+        withoutEditorIds(baselineValues.oauthErrorRules)
+    );
+  }
   SERVER_FIELDS.forEach(({ key }) => {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {
       updateDirty(key, JSON.stringify(nextValues[key]) === JSON.stringify(baselineValues[key]));
@@ -1594,6 +1679,7 @@ function getNextDirtyFields(
       'routingStrategy',
       'routingSessionAffinity',
       'routingSessionAffinityTTL',
+      'routingSessionAffinityRebindOn',
     ] as Array<keyof VisualConfigValues>
   ).forEach(updateScalarDirty);
 
@@ -1756,7 +1842,7 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
     throw new Error(document.errors[0]?.message ?? 'Invalid YAML');
   }
 
-  const parsedRaw: unknown = parseYaml(yamlContent) || {};
+  const parsedRaw: unknown = document.toJS() || {};
   const parsed = asRecord(parsedRaw) ?? {};
   const v8Server = asRecord(parsed?.['server']);
   const v8Routing = asRecord(parsed?.['routing']);
@@ -1785,21 +1871,28 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
   const claudeHeaderDefaults = asRecord(v8UpstreamClaude?.['header-defaults']);
   const codexHeaderDefaults = asRecord(v8OauthProvidersCodex?.['header-defaults']);
 
+  const rebindOn = String(routing?.['session-affinity-rebind-on'] ?? '')
+    .trim()
+    .toLowerCase();
   const newValues: VisualConfigValues = {
     ...readVisualAdditions(document),
     ...readVisualServer(document),
+    oauthErrorRules: readOAuthErrorRules(v8Oauth?.['request-scoped-errors'], document),
     host: typeof v8Server?.['host'] === 'string' ? v8Server?.['host'] : '',
     port: String(v8Server?.['port'] ?? ''),
 
-    tlsEnable: Boolean(tls?.enable),
+    tlsEnable: readConfigBoolean(tls?.enable, false),
     tlsCert: typeof tls?.cert === 'string' ? tls.cert : '',
     tlsKey: typeof tls?.key === 'string' ? tls.key : '',
 
-    rmAllowRemote: Boolean(remoteManagement?.['allow-remote']),
+    rmAllowRemote: readConfigBoolean(remoteManagement?.['allow-remote'], false),
     rmSecretKey:
       typeof remoteManagement?.['secret-key'] === 'string' ? remoteManagement['secret-key'] : '',
-    rmDisableControlPanel: Boolean(remoteManagement?.['disable-control-panel']),
-    rmDisableAutoUpdatePanel: Boolean(remoteManagement?.['disable-auto-update-panel']),
+    rmDisableControlPanel: readConfigBoolean(remoteManagement?.['disable-control-panel'], false),
+    rmDisableAutoUpdatePanel: readConfigBoolean(
+      remoteManagement?.['disable-auto-update-panel'],
+      false
+    ),
     rmPanelRepo:
       typeof remoteManagement?.['panel-github-repository'] === 'string'
         ? remoteManagement['panel-github-repository']
@@ -1807,27 +1900,30 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
 
     authDir: typeof v8Oauth?.['auth-dir'] === 'string' ? v8Oauth?.['auth-dir'] : '',
     apiKeysText: parseApiKeysText(asRecord(parsed.access)?.['api-keys']),
-    pluginsEnabled: Boolean(plugins?.enabled),
+    pluginsEnabled: readConfigBoolean(plugins?.enabled, false),
     pluginStoreSources: parseStringList(plugins?.['store-sources']),
     pluginStoreAuth: parsePluginStoreAuthRules(plugins?.['store-auth']),
 
-    debug: Boolean(v8ObservabilityLogs?.['debug']),
-    commercialMode: Boolean(v8Server?.['commercial-mode']),
-    loggingToFile: Boolean(v8ObservabilityLogs?.['logging-to-file']),
+    debug: readConfigBoolean(v8ObservabilityLogs?.['debug'], false),
+    commercialMode: readConfigBoolean(v8Server?.['commercial-mode'], false),
+    loggingToFile: readConfigBoolean(v8ObservabilityLogs?.['logging-to-file'], false),
     logsMaxTotalSizeMb: String(v8ObservabilityLogs?.['logs-max-total-size-mb'] ?? ''),
     errorLogsMaxFiles: String(v8ObservabilityLogs?.['error-logs-max-files'] ?? ''),
-    usageStatisticsEnabled: Boolean(v8ObservabilityUsage?.['usage-statistics-enabled']),
+    usageStatisticsEnabled: readConfigBoolean(
+      v8ObservabilityUsage?.['usage-statistics-enabled'],
+      false
+    ),
     redisUsageQueueRetentionSeconds: String(
       v8ObservabilityUsage?.['redis-usage-queue-retention-seconds'] ?? ''
     ),
 
     proxyUrl: typeof v8Requests?.['proxy-url'] === 'string' ? v8Requests?.['proxy-url'] : '',
-    forceModelPrefix: Boolean(v8Routing?.['force-model-prefix']),
-    passthroughHeaders: Boolean(v8Requests?.['passthrough-headers']),
+    forceModelPrefix: readConfigBoolean(v8Routing?.['force-model-prefix'], false),
+    passthroughHeaders: readConfigBoolean(v8Requests?.['passthrough-headers'], false),
     requestRetry: String(v8RoutingRetry?.['request-retry'] ?? ''),
     maxRetryCredentials: String(v8RoutingRetry?.['max-retry-credentials'] ?? ''),
     maxRetryInterval: String(v8RoutingRetry?.['max-retry-interval'] ?? ''),
-    disableCooling: Boolean(v8RoutingCooldown?.['disable-cooling']),
+    disableCooling: readConfigBoolean(v8RoutingCooldown?.['disable-cooling'], false),
     disableImageGeneration: parseDisableImageGenerationMode(
       v8Multimedia?.['disable-image-generation']
     ),
@@ -1836,7 +1932,7 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
         ? v8Multimedia?.['gpt-image-2-base-model']
         : '',
     authAutoRefreshWorkers: String(v8Oauth?.['auth-auto-refresh-workers'] ?? ''),
-    wsAuth: Boolean(v8OauthProvidersAistudio?.['ws-auth'] ?? DEFAULT_VISUAL_VALUES.wsAuth),
+    wsAuth: readConfigBoolean(v8OauthProvidersAistudio?.['ws-auth'], DEFAULT_VISUAL_VALUES.wsAuth),
     antigravitySensitiveWordsReplace: parseSensitiveWordsReplace(
       antigravity?.['sensitive-words-replace']
     ),
@@ -1849,11 +1945,13 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
     ),
     antigravitySensitiveWords: parseStringList(antigravity?.['sensitive-words']),
     devinSensitiveWords: parseStringList(devin?.['sensitive-words']),
-    antigravitySignatureCacheEnabled: Boolean(
-      v8OauthProvidersAntigravity?.['signature-cache-enabled'] ?? true
+    antigravitySignatureCacheEnabled: readConfigBoolean(
+      v8OauthProvidersAntigravity?.['signature-cache-enabled'],
+      true
     ),
-    antigravitySignatureBypassStrict: Boolean(
-      v8OauthProvidersAntigravity?.['signature-bypass-strict']
+    antigravitySignatureBypassStrict: readConfigBoolean(
+      v8OauthProvidersAntigravity?.['signature-bypass-strict'],
+      false
     ),
 
     claudeHeaderUserAgent:
@@ -1873,7 +1971,10 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
       typeof claudeHeaderDefaults?.arch === 'string' ? claudeHeaderDefaults.arch : '',
     claudeHeaderTimeout:
       typeof claudeHeaderDefaults?.timeout === 'string' ? claudeHeaderDefaults.timeout : '',
-    claudeHeaderStabilizeDeviceProfile: Boolean(claudeHeaderDefaults?.['stabilize-device-profile']),
+    claudeHeaderStabilizeDeviceProfile: readConfigBoolean(
+      claudeHeaderDefaults?.['stabilize-device-profile'],
+      false
+    ),
     codexHeaderUserAgent:
       typeof codexHeaderDefaults?.['user-agent'] === 'string'
         ? codexHeaderDefaults['user-agent']
@@ -1883,10 +1984,11 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
         ? codexHeaderDefaults['beta-features']
         : '',
 
-    quotaAntigravityCredits: Boolean(antigravity?.['antigravity-credits'] ?? false),
+    quotaAntigravityCredits: readConfigBoolean(antigravity?.['antigravity-credits'], false),
 
     routingStrategy: parseRoutingStrategy(routing?.strategy),
-    routingSessionAffinity: Boolean(routing?.['session-affinity']),
+    routingSessionAffinityRebindOn: rebindOn === 'quota' || rebindOn === 'never' ? rebindOn : 'any',
+    routingSessionAffinity: readConfigBoolean(routing?.['session-affinity'], false),
     routingSessionAffinityTTL:
       typeof routing?.['session-affinity-ttl'] === 'string' ? routing['session-affinity-ttl'] : '',
 
@@ -1905,6 +2007,17 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
   };
 
   return newValues;
+}
+
+function editVisualDocument(yaml: string, edit: (doc: YamlDocument) => string) {
+  const doc = parseConfigDocument(yaml);
+  if (doc.errors.length) throw doc.errors[0];
+  if (doc.contents && !isMap(doc.contents))
+    throw new ConfigDraftConflictError([], 'unsafe_yaml_structure');
+  if (!isMap(doc.contents)) {
+    doc.contents = doc.createNode({}) as unknown as typeof doc.contents;
+  }
+  return edit(doc);
 }
 
 export function useVisualConfig() {
@@ -1946,8 +2059,10 @@ export function useVisualConfig() {
 
   const loadVisualValuesFromYaml = useCallback((yamlContent: string) => {
     try {
-      const newValues = parseVisualValuesFromYaml(yamlContent);
-      dispatch({ type: 'load_success', values: newValues, yaml: yamlContent });
+      validateConfigStream(yamlContent);
+      const { first } = splitConfigStream(yamlContent);
+      const newValues = parseVisualValuesFromYaml(first);
+      dispatch({ type: 'load_success', values: newValues, yaml: first });
       return { ok: true as const };
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Invalid YAML';
@@ -1959,6 +2074,10 @@ export function useVisualConfig() {
   // Both documents are parsed before dispatch so a malformed draft cannot advance the baseline.
   const rebaseVisualValuesFromYaml = useCallback((serverYaml: string, draftYaml: string) => {
     try {
+      validateConfigStream(serverYaml);
+      validateConfigStream(draftYaml);
+      serverYaml = splitConfigStream(serverYaml).first;
+      draftYaml = splitConfigStream(draftYaml).first;
       const baseline = parseVisualValuesFromYaml(serverYaml);
       const draft = parseVisualValuesFromYaml(draftYaml);
       dispatch({ type: 'rebase_success', baseline, draft, draftYaml, serverYaml });
@@ -1976,12 +2095,10 @@ export function useVisualConfig() {
       if (visualValues.payloadReplaceRules.some((rule) => getPayloadReplaceValidationError(rule))) {
         throw new Error('Invalid payload.replace rules');
       }
-      try {
-        const doc = parseDocument(currentYaml);
-        if (doc.errors.length > 0) return currentYaml;
-        if (!isMap(doc.contents)) {
-          doc.contents = doc.createNode({}) as unknown as typeof doc.contents;
-        }
+      const invalidRule = invalidOAuthRule(visualValues.oauthErrorRules);
+      if (invalidRule) throw invalidRule;
+      const { first, tail } = splitConfigStream(currentYaml);
+      return editVisualDocument(first, (doc) => {
         // YAML has no stable rule IDs. For rebased payload edits, retain the already
         // merged draft's AST as well as its ID snapshot. Inferring lineage solely
         // from server/draft contents is ambiguous (e.g. delete + rename + append),
@@ -2003,7 +2120,12 @@ export function useVisualConfig() {
           });
         }
         const values = visualValues;
-        writeVisualAdditions(doc, values, dirtyFields);
+        if (dirtyFields.has('routingSessionAffinityRebindOn')) {
+          const path = ['routing', 'session-affinity-rebind-on'];
+          prepareParents(doc, ['routing'], true);
+          const old = doc.getIn(path, true);
+          if (!isAlias(old)) assertPortable(old, path);
+        }
         writeVisualServer(
           doc,
           values,
@@ -2012,6 +2134,17 @@ export function useVisualConfig() {
           rebasedPayload?.serverYaml ?? baselineYaml,
           target === 'server'
         );
+        writeVisualAdditions(doc, values, dirtyFields);
+        if (dirtyFields.has('oauthErrorRules')) {
+          writeOAuthErrorRules(
+            doc,
+            baselineValues.oauthErrorRules,
+            values.oauthErrorRules,
+            rebasedPayload?.yaml ?? baselineYaml,
+            rebasedPayload?.serverYaml ?? baselineYaml,
+            target === 'server'
+          );
+        }
         if (dirtyFields.has(ICE_KEY)) {
           writeICEServers(
             doc,
@@ -2101,11 +2234,7 @@ export function useVisualConfig() {
             .split('\n')
             .map((key) => key.trim())
             .filter(Boolean);
-          if (apiKeys.length > 0) {
-            doc.setIn(['access', 'api-keys'], apiKeys);
-          } else if (docHas(doc, ['access', 'api-keys'])) {
-            doc.deleteIn(['access', 'api-keys']);
-          }
+          writeClientKeys(doc, apiKeys);
         }
 
         const pluginsDirty =
@@ -2255,24 +2384,22 @@ export function useVisualConfig() {
         }
         if (dirtyFields.has('antigravitySensitiveWords')) {
           ensureMapInDoc(doc, ['oauth', 'providers', 'antigravity']);
-          setStringListInDoc(
-            doc,
-            ['oauth', 'providers', 'antigravity', 'sensitive-words'],
-            values.antigravitySensitiveWords
-          );
+          const antigravity = doc.getIn(['oauth', 'providers', 'antigravity'], true);
+          if (isMap(antigravity)) {
+            syncStringSequence(
+              doc,
+              antigravity,
+              'sensitive-words',
+              values.antigravitySensitiveWords
+            );
+          }
           deleteIfMapEmpty(doc, ['oauth', 'providers', 'antigravity']);
         }
         if (dirtyFields.has('devinSensitiveWords')) {
           ensureMapInDoc(doc, ['oauth', 'providers', 'devin']);
           const devin = doc.getIn(['oauth', 'providers', 'devin'], true);
           if (isMap(devin)) {
-            syncStringSequence(
-              doc,
-              devin,
-              'sensitive-words',
-              baselineValues.devinSensitiveWords,
-              values.devinSensitiveWords
-            );
+            syncStringSequence(doc, devin, 'sensitive-words', values.devinSensitiveWords);
           }
           deleteIfMapEmpty(doc, ['oauth', 'providers', 'devin']);
         }
@@ -2389,6 +2516,7 @@ export function useVisualConfig() {
         const routingDirty =
           dirtyFields.has('routingStrategy') ||
           dirtyFields.has('routingSessionAffinity') ||
+          dirtyFields.has('routingSessionAffinityRebindOn') ||
           dirtyFields.has('routingSessionAffinityTTL');
         if (routingDirty) {
           ensureMapInDoc(doc, ['routing']);
@@ -2397,6 +2525,12 @@ export function useVisualConfig() {
           }
           if (dirtyFields.has('routingSessionAffinity')) {
             setBooleanInDoc(doc, ['routing', 'session-affinity'], values.routingSessionAffinity);
+          }
+          if (dirtyFields.has('routingSessionAffinityRebindOn')) {
+            doc.setIn(
+              ['routing', 'session-affinity-rebind-on'],
+              values.routingSessionAffinityRebindOn
+            );
           }
           if (dirtyFields.has('routingSessionAffinityTTL')) {
             setStringInDoc(
@@ -2506,7 +2640,7 @@ export function useVisualConfig() {
           deleteIfMapEmpty(doc, ['requests', 'payload']);
         }
 
-        const draftYaml = doc.toString({ indent: 2, lineWidth: 120, minContentWidth: 0 });
+        const draftYaml = serializeConfigHead(doc, first) + tail;
         if (target === 'server' && rebasedPayload && hasPayloadDirtyFields(dirtyFields)) {
           // The retained AST preserves local lineage, but must never silently replace a
           // list another client changed after recovery (including unknown model fields).
@@ -2516,10 +2650,7 @@ export function useVisualConfig() {
           assertConfigListsUnchanged(rebasedPayload.serverYaml, draftYaml, currentYaml, paths);
         }
         return draftYaml;
-      } catch (error) {
-        if (error instanceof ConfigDraftConflictError) throw error;
-        return currentYaml;
-      }
+      });
     },
     [baselineValues, baselineYaml, dirtyFields, visualValues, rebasedPayload]
   );

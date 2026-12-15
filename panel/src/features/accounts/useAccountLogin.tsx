@@ -85,6 +85,10 @@ export function useAccountLogin(options: { onAdded?: () => void } = {}) {
         close();
         navigate('/accounts');
       }}
+      onConfigure={(fieldId) => {
+        close();
+        void navigate(`/config?field=${encodeURIComponent(fieldId)}`);
+      }}
       onClose={close}
     />
   ) : null;

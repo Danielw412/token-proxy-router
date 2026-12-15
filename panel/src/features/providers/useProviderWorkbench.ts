@@ -155,7 +155,10 @@ export const buildProviderKeyConfig = (
       sensitiveWords: parseTextList(input.cloak.sensitiveWordsText),
       sensitiveWordsReplace: input.cloak.sensitiveWordsReplace,
       sensitivePatternsReplace: input.cloak.sensitivePatternsReplace,
-      cacheUserId: input.cloak.cacheUserId === true,
+      cacheUserId:
+        input.cloak.cacheUserId || existing?.cloak?.cacheUserId !== undefined
+          ? input.cloak.cacheUserId
+          : undefined,
     };
   }
   if (brand === 'claude') {
