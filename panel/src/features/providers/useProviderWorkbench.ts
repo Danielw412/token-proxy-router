@@ -156,7 +156,8 @@ export const buildProviderKeyConfig = (
       sensitiveWordsReplace: input.cloak.sensitiveWordsReplace,
       sensitivePatternsReplace: input.cloak.sensitivePatternsReplace,
       cacheUserId:
-        input.cloak.cacheUserId || existing?.cloak?.cacheUserId !== undefined
+        input.cloak.cacheUserId ||
+        (existing as ProviderKeyConfig | undefined)?.cloak?.cacheUserId !== undefined
           ? input.cloak.cacheUserId
           : undefined,
     };
