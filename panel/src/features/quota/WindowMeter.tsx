@@ -1,36 +1,56 @@
 import { useTranslation } from 'react-i18next';
+import { IconTimer } from '@/components/ui/icons';
 import { QuotaBar } from '@/components/tpr/Ui';
-import { formatPercentValue, formatWhen } from './chart/chartModel';
+import { formatDuration, formatPercentValue, formatWhen } from './chart/chartModel';
 import styles from './WindowMeter.module.scss';
 
-export interface WindowMeterProps {
-  /** Shown above the bar, e.g. "5-hour". */
+interface WindowMeterProps {
   label: string;
-  /** Remaining percent of the window, or null when unknown. */
   remaining: number | null;
-  resetAt?: string | null;
-  color?: string;
-  /** Names the meter for screen readers, e.g. "alice@example.com 5-hour". */
-  ariaLabel?: string;
+  resetAt: string | null;
+  now: number;
+  color: string;
+  minimum?: number;
+  estimated?: boolean;
 }
 
-/** One quota window: label and percent left, a bar, and when it resets. */
-export function WindowMeter({ label, remaining, resetAt, color, ariaLabel }: WindowMeterProps) {
+export function WindowMeter({
+  label,
+  remaining,
+  resetAt,
+  now,
+  color,
+  minimum,
+  estimated,
+}: WindowMeterProps) {
   const { t, i18n } = useTranslation();
   const reset = resetAt ? Date.parse(resetAt) : Number.NaN;
+  const resets = Number.isFinite(reset)
+    ? t('tpr.quota.resets', { when: formatWhen(reset, i18n.language) })
+    : undefined;
+  const reserve = minimum ? t('tpr.router.minimum', { value: minimum }) : undefined;
   return (
-    <div className={styles.meter}>
-      <div className={styles.top}>
-        <span className={styles.label}>{label}</span>
-        <span className={styles.value}>
-          {remaining === null ? '—' : formatPercentValue(remaining)}
-        </span>
+    <div className={styles.meter} title={[resets, reserve].filter(Boolean).join(', ')}>
+      <div className={styles.reading}>
+        <strong data-low={(remaining !== null && remaining <= 10) || undefined}>
+          {remaining === null ? '—' : (estimated ? '≈' : '') + formatPercentValue(remaining)}
+        </strong>
+        {resets && (
+          <time dateTime={resetAt ?? undefined} aria-label={resets}>
+            <IconTimer size={12} aria-hidden="true" /> {formatDuration(reset - now)}
+          </time>
+        )}
       </div>
-      <QuotaBar value={remaining} color={color} label={ariaLabel ?? label} />
-      <div className={styles.reset}>
-        {Number.isFinite(reset)
-          ? t('tpr.quota.resets', { when: formatWhen(reset, i18n.language) })
-          : ' '}
+      <div className={styles.track}>
+        <QuotaBar value={remaining} color={color} label={label} />
+        {minimum ? (
+          <span
+            className={styles.minimum}
+            style={{ left: minimum + '%' }}
+            role="img"
+            aria-label={reserve}
+          />
+        ) : null}
       </div>
     </div>
   );

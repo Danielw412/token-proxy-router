@@ -15,6 +15,7 @@ import {
   areaPath,
   createScales,
   dayTicks,
+  HOUR_MS,
   drainSeries,
   formatAxisBurn,
   formatBurn,
@@ -51,12 +52,21 @@ export interface PoolChartProps {
   futureMultiplier: number;
   /** Width used before the first measurement, including server rendering. */
   initialWidth?: number;
+  /** Short overview with a shared legend on the dashboard. */
+  compact?: boolean;
 }
 
 const WIDE_BOX = { left: 52, right: 10, top: 24, bottom: 30 };
 const NARROW_BOX = { left: 44, right: 6, top: 24, bottom: 30 };
 const NARROW_WIDTH = 560;
 const KEY_STEPS = 56;
+// Compact keeps one height at every width so dashboard cards line up.
+const COMPACT_BOX = { left: 44, right: 8, top: 20, bottom: 24 };
+const COMPACT_HEIGHT = 166;
+const COMPACT_LABEL_STEP = 60;
+// Rough width of one 11px label character, kept generous so labels never touch.
+const COMPACT_CHAR_PX = 6.5;
+const COMPACT_LABEL_GAP = 8;
 
 export function PoolChart({
   pool,
@@ -69,6 +79,7 @@ export function PoolChart({
   burnHours,
   futureMultiplier,
   initialWidth = 960,
+  compact = false,
 }: PoolChartProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
@@ -94,7 +105,7 @@ export function PoolChart({
   useEffect(() => setHoverAt(null), [from, to, mode]);
 
   const narrow = width < NARROW_WIDTH;
-  const height = narrow ? 232 : 300;
+  const height = compact ? COMPACT_HEIGHT : narrow ? 232 : 300;
 
   const model = useMemo(() => {
     const recorded = toTimed(pool.recorded);
@@ -124,9 +135,10 @@ export function PoolChart({
   }, [burnHours, from, futureMultiplier, mode, now, pool, to]);
 
   const scales = useMemo(() => {
-    const box: ChartBox = { width, height, ...(narrow ? NARROW_BOX : WIDE_BOX) };
+    const margins = compact ? COMPACT_BOX : narrow ? NARROW_BOX : WIDE_BOX;
+    const box: ChartBox = { width, height, ...margins };
     return createScales(box, from, to, model.max);
-  }, [from, height, model.max, narrow, to, width]);
+  }, [compact, from, height, model.max, narrow, to, width]);
   const plotWidth = scales.plotRight - scales.plotLeft;
 
   const visibleRecorded = useMemo(
@@ -145,12 +157,45 @@ export function PoolChart({
   );
 
   const ticks = useMemo(
-    () => dayTicks(from, to, plotWidth, narrow ? 46 : 58),
-    [from, narrow, plotWidth, to]
+    () => dayTicks(from, to, plotWidth, compact ? COMPACT_LABEL_STEP : narrow ? 46 : 58),
+    [compact, from, narrow, plotWidth, to]
   );
 
+  const timeLabels = useMemo(() => {
+    if (compact && to - from <= 24 * HOUR_MS) {
+      const format = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
+      const step = Math.max(1, Math.ceil((((to - from) / HOUR_MS) * 70) / plotWidth));
+      const labels = [];
+      const first = new Date(from);
+      first.setMinutes(0, 0, 0);
+      for (let at = first.getTime() + HOUR_MS; at <= to; at += step * HOUR_MS) {
+        const x = scales.x(at);
+        if (x + 28 <= width) labels.push({ at, x, text: format.format(at) });
+      }
+      return labels;
+    }
+    const shown = ticks
+      .filter((tick) => tick.showLabel)
+      .map((tick) => ({
+        at: tick.labelAt,
+        x: scales.x(tick.labelAt),
+        text: formatDayTick(tick.labelAt, locale),
+      }));
+    if (!compact) return shown;
+    // Compact labels stay inside the chart and drop out rather than touch a neighbour.
+    const kept: typeof shown = [];
+    let lastRight = -COMPACT_LABEL_GAP;
+    for (const label of shown) {
+      const half = (label.text.length * COMPACT_CHAR_PX) / 2;
+      if (label.x - half < lastRight + COMPACT_LABEL_GAP || label.x + half > width) continue;
+      kept.push(label);
+      lastRight = label.x + half;
+    }
+    return kept;
+  }, [compact, from, locale, plotWidth, scales, ticks, to, width]);
+
   const labels = useMemo(() => {
-    if (mode !== 'remaining') return [];
+    if (mode !== 'remaining' || compact) return [];
     const resets = pool.resets.map((reset) => {
       const at = Date.parse(reset.at);
       const after = reset.projected
@@ -164,7 +209,7 @@ export function PoolChart({
       };
     });
     return layoutResetLabels(resets, scales, { now, compact: narrow });
-  }, [mode, narrow, now, pool.resets, scales, visibleProjected, visibleRecorded]);
+  }, [compact, mode, narrow, now, pool.resets, scales, visibleProjected, visibleRecorded]);
 
   const nowVisible = now >= from && now <= to;
   const nowValue = useMemo(() => {
@@ -248,9 +293,15 @@ export function PoolChart({
   });
 
   const firstSample = pool.coverage.firstSampleAt ? Date.parse(pool.coverage.firstSampleAt) : now;
+  const nowX = scales.x(now);
+  // Compact has no right margin to spare, so a "Now" at the edge hangs inward.
+  const nowAnchor = compact && nowX + 12 > width ? 'end' : 'middle';
 
   return (
-    <figure className={styles.figure} style={{ '--chart-color': color } as React.CSSProperties}>
+    <figure
+      className={compact ? `${styles.figure} ${styles.compact}` : styles.figure}
+      style={{ '--chart-color': color } as React.CSSProperties}
+    >
       <div
         ref={wrapRef}
         className={styles.plot}
@@ -270,70 +321,92 @@ export function PoolChart({
           onPointerMove={handlePointer}
           onPointerLeave={() => setHoverAt(null)}
         >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.26} />
-              <stop offset="100%" stopColor={color} stopOpacity={0.01} />
-            </linearGradient>
-          </defs>
+          {!compact && (
+            <defs>
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={color} stopOpacity={0.26} />
+                <stop offset="100%" stopColor={color} stopOpacity={0.01} />
+              </linearGradient>
+            </defs>
+          )}
 
-          {ticks
-            .filter((tick) => tick.at >= from && tick.at <= to)
-            .map((tick) => (
-              <line
-                key={tick.at}
-                className={styles.grid}
-                x1={scales.x(tick.at)}
-                x2={scales.x(tick.at)}
-                y1={scales.plotTop}
-                y2={scales.plotBottom}
-              />
-            ))}
+          {!compact &&
+            ticks
+              .filter((tick) => tick.at >= from && tick.at <= to)
+              .map((tick) => (
+                <line
+                  key={tick.at}
+                  className={styles.grid}
+                  x1={scales.x(tick.at)}
+                  x2={scales.x(tick.at)}
+                  y1={scales.plotTop}
+                  y2={scales.plotBottom}
+                />
+              ))}
           {yTicks(model.max).map((tick) => (
             <g key={tick}>
               <line
-                className={tick === 0 ? styles.axis : styles.grid}
+                className={compact ? styles.guide : tick === 0 ? styles.axis : styles.grid}
                 x1={scales.plotLeft}
                 x2={scales.plotRight}
                 y1={scales.y(tick)}
                 y2={scales.y(tick)}
               />
-              <text className={styles.axisLabel} x={scales.plotLeft - 10} y={scales.y(tick) + 4} textAnchor="end">
+              <text
+                className={styles.axisLabel}
+                x={scales.plotLeft - (compact ? 8 : 10)}
+                y={scales.y(tick) + 4}
+                textAnchor="end"
+              >
                 {model.axis(tick)}
               </text>
             </g>
           ))}
-          {ticks
-            .filter((tick) => tick.showLabel)
-            .map((tick) => (
-              <text
-                key={tick.labelAt}
-                className={styles.axisLabel}
-                x={scales.x(tick.labelAt)}
-                y={scales.plotBottom + 20}
-                textAnchor="middle"
-              >
-                {formatDayTick(tick.labelAt, locale)}
-              </text>
-            ))}
+          {timeLabels.map((label) => (
+            <text
+              key={label.at}
+              className={styles.axisLabel}
+              x={label.x}
+              y={scales.plotBottom + (compact ? 16 : 20)}
+              textAnchor="middle"
+            >
+              {label.text}
+            </text>
+          ))}
 
           {projectedRuns.runs.map((run) => (
-            <path key={`pa-${run[0].at}`} d={areaPath(run, scales)} fill={`url(#${gradientId})`} opacity={0.42} />
+            <path
+              key={`pa-${run[0].at}`}
+              d={areaPath(run, scales)}
+              fill={compact ? color : `url(#${gradientId})`}
+              fillOpacity={compact ? 0.07 : undefined}
+              opacity={compact ? undefined : 0.42}
+            />
           ))}
           {recordedRuns.runs.map((run) => (
-            <path key={`ra-${run[0].at}`} d={areaPath(run, scales)} fill={`url(#${gradientId})`} />
+            <path
+              key={`ra-${run[0].at}`}
+              d={areaPath(run, scales)}
+              fill={compact ? color : `url(#${gradientId})`}
+              fillOpacity={compact ? 0.18 : undefined}
+            />
           ))}
 
           {nowVisible && (
             <g>
               <line
                 className={styles.nowLine}
-                x1={scales.x(now)}
-                x2={scales.x(now)}
-                y1={scales.plotTop - 8}
-                y2={scales.plotBottom + 26}
+                x1={nowX}
+                x2={nowX}
+                y1={scales.plotTop - (compact ? 4 : 8)}
+                y2={scales.plotBottom + (compact ? 0 : 26)}
               />
-              <text className={styles.nowLabel} x={scales.x(now)} y={scales.plotTop - 13} textAnchor="middle">
+              <text
+                className={styles.nowLabel}
+                x={nowX}
+                y={scales.plotTop - (compact ? 7 : 13)}
+                textAnchor={nowAnchor}
+              >
                 {t('tpr.quota.chart_now')}
               </text>
             </g>
@@ -362,7 +435,7 @@ export function PoolChart({
           ))}
 
           {nowVisible && nowValue !== null && hasReadings && (
-            <circle cx={scales.x(now)} cy={scales.y(nowValue)} r={4} className={styles.dot} />
+            <circle cx={nowX} cy={scales.y(nowValue)} r={4} className={styles.dot} />
           )}
 
           {emptyMarks.map((mark) => {
@@ -373,9 +446,11 @@ export function PoolChart({
               x > scales.plotRight - 90 ? 'end' : x < scales.plotLeft + 90 ? 'start' : 'middle';
             return (
               <g key={mark.at}>
-                <text className={styles.emptyLabel} x={x} y={y - 12} textAnchor={anchor}>
-                  {text}
-                </text>
+                {!compact && (
+                  <text className={styles.emptyLabel} x={x} y={y - 12} textAnchor={anchor}>
+                    {text}
+                  </text>
+                )}
                 <circle cx={x} cy={y} r={5} className={styles.emptyRing} />
               </g>
             );

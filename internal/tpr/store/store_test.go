@@ -107,14 +107,14 @@ func TestSamplesReadBackInOrderAndWithinRange(t *testing.T) {
 	}
 }
 
-func TestRetentionKeepsFullDetailThenHourlyThenDrops(t *testing.T) {
+func TestRetentionKeepsFullDetailThenHourlyForever(t *testing.T) {
 	s := openTemp(t)
 	day := 24 * time.Hour
 	recent := testNow.Add(-10 * day)
 	hourlyAge := testNow.Add(-60 * day).Truncate(time.Hour)
-	ancient := testNow.Add(-200 * day)
+	ancient := testNow.Add(-1000 * day).Truncate(time.Hour)
 	add(t, s, "a",
-		sample(ancient, 5),
+		sample(ancient.Add(5*time.Minute), 5),
 		sample(hourlyAge.Add(10*time.Minute), 80),
 		sample(hourlyAge.Add(30*time.Minute), 70), // the hour's last reading wins
 		sample(hourlyAge.Add(70*time.Minute), 60),
@@ -124,7 +124,7 @@ func TestRetentionKeepsFullDetailThenHourlyThenDrops(t *testing.T) {
 	if err := s.ApplyRetention(testNow); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.Samples("claude", "a", testNow.Add(-400*day), testNow)
+	got, err := s.Samples("claude", "a", testNow.Add(-1100*day), testNow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestRetentionKeepsFullDetailThenHourlyThenDrops(t *testing.T) {
 	for _, one := range got {
 		values = append(values, one.Long.Remaining)
 	}
-	want := []float64{70, 60, 50, 49}
+	want := []float64{5, 70, 60, 50, 49}
 	if len(values) != len(want) {
 		t.Fatalf("remaining = %v, want %v", values, want)
 	}
@@ -141,16 +141,16 @@ func TestRetentionKeepsFullDetailThenHourlyThenDrops(t *testing.T) {
 			t.Fatalf("remaining = %v, want %v", values, want)
 		}
 	}
-	if !got[0].At.Equal(hourlyAge) {
-		t.Fatalf("hourly row at %v, want the top of the hour %v", got[0].At, hourlyAge)
+	if !got[0].At.Equal(ancient) || !got[1].At.Equal(hourlyAge) {
+		t.Fatalf("hourly rows at %v and %v, want the tops of the hours %v and %v", got[0].At, got[1].At, ancient, hourlyAge)
 	}
 }
 
-func TestRetentionDropsEventsAndUsageAndEmptySeries(t *testing.T) {
+func TestRetentionDropsOldEventsButKeepsUsage(t *testing.T) {
 	s := openTemp(t)
 	day := 24 * time.Hour
 	old := testNow.Add(-200 * day)
-	add(t, s, "gone", sample(old, 5))
+	add(t, s, "old", sample(old, 5))
 	if err := s.AppendEvent(old, map[string]string{"kind": "old"}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,12 +169,15 @@ func TestRetentionDropsEventsAndUsageAndEmptySeries(t *testing.T) {
 		t.Fatalf("events = %s err=%v", events, err)
 	}
 	usage, err := s.KeyUsage(testNow.Add(-400*day), testNow)
-	if err != nil || len(usage["key"]) != 1 || usage["key"][0].Requests != 2 {
+	if err != nil || len(usage["key"]) != 2 || usage["key"][0].Requests != 1 || usage["key"][1].Requests != 2 {
 		t.Fatalf("usage = %+v err=%v", usage, err)
 	}
 	if err = s.db.View(func(tx *bolt.Tx) error {
-		if tx.Bucket(bucketSamples).Bucket(seriesName("claude", "gone")) != nil || tx.Bucket(bucketHourly).Bucket(seriesName("claude", "gone")) != nil {
-			t.Fatal("an emptied series must be removed")
+		if tx.Bucket(bucketSamples).Bucket(seriesName("claude", "old")) != nil {
+			t.Fatal("a series fully rolled up must leave the full-detail bucket")
+		}
+		if tx.Bucket(bucketHourly).Bucket(seriesName("claude", "old")) == nil {
+			t.Fatal("old quota history must be kept hourly")
 		}
 		return nil
 	}); err != nil {
@@ -195,8 +198,8 @@ func TestRetentionWorksOffABacklogLargerThanOneBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.Samples("claude", "a", old.Add(-time.Hour), testNow)
-	if err != nil || len(got) != 0 {
-		t.Fatalf("left behind %d samples err=%v", len(got), err)
+	if err != nil || len(got) == 0 || len(got) > 2 {
+		t.Fatalf("got %d samples after rolling up the backlog, want one per hour; err=%v", len(got), err)
 	}
 }
 

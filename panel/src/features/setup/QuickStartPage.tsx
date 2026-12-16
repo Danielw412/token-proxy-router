@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
+import { SectionHeader } from '@/components/tpr/SectionHeader';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { IconCheck } from '@/components/ui/icons';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { Page, PageHeader, Panel, ResourceError } from '@/components/tpr/Ui';
+import { Page, Panel, ResourceError } from '@/components/tpr/Ui';
 import { DAY_MS } from '@/features/quota/chart/chartModel';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useTprResource } from '@/hooks/useTprResource';
@@ -73,7 +74,10 @@ export function QuickStartPage() {
         : tailscale.data?.hint || t('tpr.quick.tailnet_todo'),
       action: (
         <Link to="/system">
-          <Button variant={progress.exposed || progress.accounts === 0 ? 'secondary' : 'primary'} size="sm">
+          <Button
+            variant={progress.exposed || progress.accounts === 0 ? 'secondary' : 'primary'}
+            size="sm"
+          >
             {progress.exposed ? t('tpr.quick.tailnet_manage') : t('tpr.quick.tailnet_action')}
           </Button>
         </Link>
@@ -96,13 +100,15 @@ export function QuickStartPage() {
 
   return (
     <Page>
-      <PageHeader
-        title={t('tpr.quick.title')}
-        meta={t('tpr.quick.meta', { done: countDone(progress), total: steps.length })}
+      <SectionHeader
+        section="connect"
         actions={
-          <Button variant="secondary" onClick={() => navigate('/quick-start?wizard=1')}>
-            {t('tpr.quick.open_wizard')}
-          </Button>
+          <>
+            {t('tpr.quick.meta', { done: countDone(progress), total: steps.length })}
+            <Button variant="secondary" onClick={() => navigate('/quick-start?wizard=1')}>
+              {t('tpr.quick.open_wizard')}
+            </Button>
+          </>
         }
       />
       {firstError && (

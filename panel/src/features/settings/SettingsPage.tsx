@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { SectionHeader } from '@/components/tpr/SectionHeader';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
@@ -6,7 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import { IconPlus, IconTrash2 } from '@/components/ui/icons';
-import { Note, Page, PageHeader, Panel, ResourceError, Segmented } from '@/components/tpr/Ui';
+import { Note, Page, Panel, ResourceError } from '@/components/tpr/Ui';
 import { ConfigPage } from '@/features/config/ConfigPage';
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useTprResource } from '@/hooks/useTprResource';
@@ -16,7 +17,6 @@ import {
   buildConfigPatch,
   hasConfigPatchChanges,
 } from '@/services/api/configPatch';
-import { tprApi } from '@/services/api/tpr';
 import { useConfigStore, useNotificationStore } from '@/stores';
 import { maskApiKey } from '@/utils/format';
 import { getErrorMessage } from '@/utils/helpers';
@@ -26,35 +26,13 @@ import styles from './SettingsPage.module.scss';
 type SettingsView = 'basic' | 'advanced';
 
 export function SettingsPage() {
-  const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const wantsField = params.has('field');
   const view: SettingsView = params.get('view') === 'advanced' || wantsField ? 'advanced' : 'basic';
 
-  const setView = (next: SettingsView) => {
-    const nextParams = new URLSearchParams(params);
-    if (next === 'advanced') nextParams.set('view', 'advanced');
-    else nextParams.delete('view');
-    setParams(nextParams, { replace: true });
-  };
-
   return (
     <Page>
-      <PageHeader
-        title={t('tpr.settings.title')}
-        meta={view === 'basic' ? t('tpr.settings.meta_basic') : t('tpr.settings.meta_advanced')}
-        actions={
-          <Segmented<SettingsView>
-            ariaLabel={t('tpr.settings.view')}
-            value={view}
-            onChange={setView}
-            options={[
-              { value: 'basic', label: t('tpr.settings.view_basic') },
-              { value: 'advanced', label: t('tpr.settings.view_advanced') },
-            ]}
-          />
-        }
-      />
+      <SectionHeader section="settings" />
       {view === 'basic' ? <BasicSettingsView /> : <ConfigPage />}
     </Page>
   );
@@ -66,12 +44,14 @@ function BasicSettingsView() {
   const clearCache = useConfigStore((state) => state.clearCache);
   const yaml = useTprResource(() => configFileApi.fetchConfigYaml(), []);
   const keys = useTprResource(() => apiKeysApi.list(), []);
-  const tailscale = useTprResource(() => tprApi.tailscale(), []);
   useHeaderRefresh(async () => {
-    await Promise.all([yaml.refresh(), keys.refresh(), tailscale.refresh()]);
+    await Promise.all([yaml.refresh(), keys.refresh()]);
   });
 
-  const loaded = useMemo(() => (yaml.data !== null ? readBasicSettings(yaml.data) : null), [yaml.data]);
+  const loaded = useMemo(
+    () => (yaml.data !== null ? readBasicSettings(yaml.data) : null),
+    [yaml.data]
+  );
   const [draft, setDraft] = useState<BasicSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [newKey, setNewKey] = useState('');
@@ -122,13 +102,27 @@ function BasicSettingsView() {
   };
 
   if (yaml.error && !yaml.data) {
-    return <ResourceError message={yaml.error} status={yaml.errorStatus} onRetry={() => void yaml.refresh()} />;
+    return (
+      <ResourceError
+        message={yaml.error}
+        status={yaml.errorStatus}
+        onRetry={() => void yaml.refresh()}
+      />
+    );
   }
   if (!draft) return <Skeleton height={420} rounded={12} />;
 
   return (
     <div className={styles.stack}>
-      <Panel title={t('tpr.settings.server_title')} description={t('tpr.settings.server_description')}>
+      <Panel
+        title={t('tpr.settings.server_title')}
+        description={t('tpr.settings.server_description')}
+        actions={
+          <Link className={styles.link} to="/system">
+            {t('tpr.tailnet.title')}
+          </Link>
+        }
+      >
         <div className={styles.row}>
           <label htmlFor="settings-port">{t('tpr.settings.port')}</label>
           <input
@@ -154,7 +148,11 @@ function BasicSettingsView() {
         }
       >
         {keys.error ? (
-          <ResourceError message={keys.error} status={keys.errorStatus} onRetry={() => void keys.refresh()} />
+          <ResourceError
+            message={keys.error}
+            status={keys.errorStatus}
+            onRetry={() => void keys.refresh()}
+          />
         ) : (keys.data ?? []).length === 0 ? (
           <p className={styles.quiet}>{t('tpr.settings.keys_empty')}</p>
         ) : (
@@ -167,7 +165,9 @@ function BasicSettingsView() {
                   size="sm"
                   disabled={keysBusy}
                   aria-label={t('tpr.settings.keys_remove', { key: maskApiKey(key) })}
-                  onClick={() => void replaceKeys((keys.data ?? []).filter((_, position) => position !== index))}
+                  onClick={() =>
+                    void replaceKeys((keys.data ?? []).filter((_, position) => position !== index))
+                  }
                 >
                   <IconTrash2 size={14} />
                 </Button>
@@ -204,24 +204,9 @@ function BasicSettingsView() {
       </Panel>
 
       <Panel
-        title={t('tpr.settings.tailnet_title')}
-        description={t('tpr.settings.tailnet_description')}
-        actions={
-          <Link className={styles.link} to="/system">
-            {t('tpr.settings.tailnet_manage')}
-          </Link>
-        }
+        title={t('tpr.settings.logging_title')}
+        description={t('tpr.settings.logging_description')}
       >
-        {tailscale.error ? (
-          <ResourceError message={tailscale.error} status={tailscale.errorStatus} />
-        ) : tailscale.data?.exposed ? (
-          <p className={styles.quiet}>{t('tpr.settings.tailnet_on', { url: tailscale.data.url })}</p>
-        ) : (
-          <p className={styles.quiet}>{tailscale.data?.hint || t('tpr.settings.tailnet_off')}</p>
-        )}
-      </Panel>
-
-      <Panel title={t('tpr.settings.logging_title')} description={t('tpr.settings.logging_description')}>
         <div className={styles.row}>
           <span>{t('tpr.settings.logging_file')}</span>
           <ToggleSwitch
@@ -248,7 +233,10 @@ function BasicSettingsView() {
         </div>
       </Panel>
 
-      <Panel title={t('tpr.settings.routing_title')} description={t('tpr.settings.routing_description')}>
+      <Panel
+        title={t('tpr.settings.routing_title')}
+        description={t('tpr.settings.routing_description')}
+      >
         <div className={styles.row}>
           <label id="settings-strategy-label">{t('tpr.settings.routing_strategy')}</label>
           <div className={styles.select}>
@@ -259,7 +247,10 @@ function BasicSettingsView() {
               onChange={(routingStrategy) => patch({ routingStrategy })}
               options={[
                 { value: 'round-robin', label: t('basic_settings.routing_strategy_round_robin') },
-                { value: 'weighted-round-robin', label: t('basic_settings.routing_strategy_weighted_round_robin') },
+                {
+                  value: 'weighted-round-robin',
+                  label: t('basic_settings.routing_strategy_weighted_round_robin'),
+                },
                 { value: 'fill-first', label: t('basic_settings.routing_strategy_fill_first') },
               ]}
             />

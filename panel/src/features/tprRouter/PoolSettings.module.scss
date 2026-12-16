@@ -1,0 +1,217 @@
+// Contents of the router's settings sections. The page supplies the collapsible frame and padding.
+
+.section {
+  container: pool-settings / inline-size;
+  display: flex;
+  flex-direction: column;
+
+  > * {
+    margin: 0;
+    padding: 12px 0;
+  }
+
+  > * + * {
+    border-top: 1px solid var(--border-color);
+  }
+
+  > :first-child {
+    padding-top: 0;
+  }
+
+  > :last-child {
+    padding-bottom: 0;
+  }
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.fieldText {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.fieldLabel {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.fieldHint {
+  margin-top: 2px;
+  max-width: 64ch;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.fieldControl {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  white-space: nowrap;
+
+  input[type='checkbox'] {
+    margin: 0;
+    accent-color: var(--primary-color);
+  }
+}
+
+.number {
+  width: 70px;
+  padding: 5px 8px;
+}
+
+.when {
+  width: auto;
+  padding: 5px 8px;
+}
+
+.select {
+  min-width: 180px;
+}
+
+.accountSelect {
+  width: 240px;
+  max-width: 100%;
+}
+
+.lead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.leadText {
+  margin: 0;
+  max-width: 72ch;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+// Rows share the list's columns through subgrid, so states and actions line up between rows.
+.windows {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  column-gap: 16px;
+}
+
+.windowRow {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 2px;
+  padding: 6px 0;
+  font-size: 13px;
+
+  & + & {
+    border-top: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent);
+  }
+
+  &:first-child {
+    padding-top: 0;
+  }
+
+  &:last-child {
+    padding-bottom: 0;
+  }
+}
+
+.windowAccount {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.windowState,
+.windowNext {
+  min-width: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.windowState {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--border-color);
+  }
+
+  &[data-state='running'] {
+    color: var(--text-primary);
+
+    &::before {
+      background: var(--success-color);
+    }
+  }
+}
+
+.windowNext {
+  color: var(--text-tertiary);
+}
+
+.windowActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+@container pool-settings (max-width: 620px) {
+  .lead {
+    flex-direction: column;
+  }
+
+  .windows {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .windowAccount,
+  .windowState,
+  .windowNext {
+    grid-column: 1;
+  }
+
+  .windowActions {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+}
+
+@container pool-settings (max-width: 420px) {
+  .fieldControl {
+    justify-content: flex-start;
+  }
+
+  .accountSelect {
+    width: 100%;
+  }
+}

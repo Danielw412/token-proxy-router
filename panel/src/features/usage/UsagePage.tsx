@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
+import { SectionHeader } from '@/components/tpr/SectionHeader';
 import { useTranslation } from 'react-i18next';
 import { Skeleton } from '@/components/ui/Skeleton';
 import {
   Empty,
   Page,
-  PageHeader,
   Panel,
   ResourceError,
   Segmented,
@@ -60,9 +60,7 @@ export function UsagePage() {
   );
   return (
     <Page>
-      <PageHeader
-        title={t('tpr.usage.title')}
-        meta={t('tpr.usage.meta', { count: keys.length })}
+      <SectionHeader section="reports"
         actions={
           <Segmented<UsageRange>
             ariaLabel={t('tpr.usage.range')}
@@ -102,7 +100,7 @@ export function UsagePage() {
             </div>
           </Panel>
 
-          <Panel title={t('tpr.usage.keys_title')}>
+          <Panel title={t('tpr.usage.keys_title')} actions={t('tpr.usage.meta', { count: keys.length })}>
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>

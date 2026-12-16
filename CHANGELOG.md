@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.16
+
+### Changed
+
+- Quota history and usage per client key are no longer deleted. Quota readings keep full
+  detail for 30 days, then one reading per hour indefinitely (previously dropped after 180 days).
+  Alert events still expire after 180 days.
+- Redesigned dashboard: weekly and 5-hour balances, pace forecasts, the account each pool routes
+  to and why, and aligned quota windows, with a Change route control on each pool.
+- Routing keeps account roles, usage limits, scheduling, sessions and history behind menus.
+- The sidebar has eight destinations. Reports groups quota history, client usage and recent
+  traffic. Quick Start moved under Connect, and System under Settings. Old links still work.
+
 ## v1.0.15
 
 ### Added

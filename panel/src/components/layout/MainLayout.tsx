@@ -11,14 +11,16 @@ import {
   type MouseEvent as ReactMouseEvent,
   type SyntheticEvent,
 } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { PageTransition } from '@/components/common/PageTransition';
 import { MainRoutes } from '@/router/MainRoutes';
-import { authFilesApi, pluginsApi } from '@/services/api';
+import { sidebarPath } from '@/components/tpr/sections';
+import { useTprResource } from '@/hooks/useTprResource';
+import { tprApi } from '@/services/api/tpr';
+import { pluginsApi } from '@/services/api';
 import {
-  IconKey,
   IconPlug,
   IconSatellite,
   IconSidebarAuthFiles,
@@ -26,10 +28,8 @@ import {
   IconSidebarDashboard,
   IconSidebarLogs,
   IconSidebarPlugins,
-  IconSidebarQuickStart,
   IconSidebarQuota,
   IconSidebarRouting,
-  IconSidebarSystem,
   IconAlertTriangle,
   IconChevronDown,
 } from '@/components/ui/icons';
@@ -43,7 +43,6 @@ import {
   useNotificationStore,
   useThemeStore,
 } from '@/stores';
-import { AUTH_FILES_CHANGED_EVENT } from '@/features/authFiles/authFilesEvents';
 import {
   collectPluginResourceEntries,
   PLUGIN_RESOURCES_REFRESH_EVENT,
@@ -58,17 +57,14 @@ import type { Theme } from '@/types';
 
 const sidebarIcons: Record<string, ReactNode> = {
   dashboard: <IconSidebarDashboard size={18} />,
-  quickStart: <IconSidebarQuickStart size={18} />,
   accounts: <IconSidebarAuthFiles size={18} />,
   routing: <IconSidebarRouting size={18} />,
   quota: <IconSidebarQuota size={18} />,
-  usage: <IconKey size={18} />,
   connect: <IconPlug size={18} />,
   alerts: <IconAlertTriangle size={18} />,
   settings: <IconSidebarConfig size={18} />,
   logs: <IconSidebarLogs size={18} />,
   plugins: <IconSatellite size={18} />,
-  system: <IconSidebarSystem size={18} />,
 };
 
 interface SidebarNavLinkItem {
@@ -307,7 +303,6 @@ export function MainLayout() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [authFilesCount, setAuthFilesCount] = useState<number | null>(null);
   const [railTooltip, setRailTooltip] = useState<{
     targetID: string;
     label: string;
@@ -322,7 +317,7 @@ export function MainLayout() {
     () => new Set()
   );
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const authFilesCountRequestRef = useRef(0);
+  const drawerCloseRef = useRef<HTMLButtonElement | null>(null);
   const railTooltipRef = useRef<HTMLDivElement | null>(null);
   const focusedRailItemRef = useRef<HTMLElement | null>(null);
   const languageMenuRef = useRef<HTMLDivElement | null>(null);
@@ -331,7 +326,23 @@ export function MainLayout() {
 
   const isLogsPage = location.pathname.startsWith('/logs');
   const isPluginResourcePage = location.pathname.startsWith('/plugin-pages');
+  const activePath = sidebarPath(location.pathname);
+  const alerts = useTprResource(() => tprApi.alertEvents(20), [], { intervalMs: 60_000 });
+  const activeAlerts = (alerts.data ?? []).filter((event) => event.active);
   const showSidebarLabels = !sidebarCollapsed || sidebarOpen;
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const opener = headerRef.current?.querySelector<HTMLButtonElement>('.mobile-menu-btn');
+    drawerCloseRef.current?.focus();
+    const desktop = window.matchMedia('(min-width: 769px)');
+    const closeDrawer = () => setSidebarOpen(false);
+    desktop.addEventListener('change', closeDrawer);
+    return () => {
+      desktop.removeEventListener('change', closeDrawer);
+      opener?.focus({ preventScroll: true });
+    };
+  }, [sidebarOpen]);
 
   // Keep floating header height available to sticky mobile elements and overlays.
   useLayoutEffect(() => {
@@ -476,39 +487,18 @@ export function MainLayout() {
     }
   }, [connectionStatus, supportsPlugin]);
 
-  const loadAuthFilesCount = useCallback(async () => {
-    const requestID = ++authFilesCountRequestRef.current;
-    if (connectionStatus !== 'connected') {
-      setAuthFilesCount(null);
-      return;
-    }
-
-    try {
-      const response = await authFilesApi.list();
-      if (requestID !== authFilesCountRequestRef.current) return;
-      setAuthFilesCount(Array.isArray(response?.files) ? response.files.length : null);
-    } catch {
-      if (requestID !== authFilesCountRequestRef.current) return;
-      setAuthFilesCount(null);
-    }
-  }, [connectionStatus]);
-
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadPluginResources();
-      void loadAuthFilesCount();
     }, 0);
 
     window.addEventListener(PLUGIN_RESOURCES_REFRESH_EVENT, loadPluginResources);
-    window.addEventListener(AUTH_FILES_CHANGED_EVENT, loadAuthFilesCount);
 
     return () => {
-      authFilesCountRequestRef.current += 1;
       window.clearTimeout(timer);
       window.removeEventListener(PLUGIN_RESOURCES_REFRESH_EVENT, loadPluginResources);
-      window.removeEventListener(AUTH_FILES_CHANGED_EVENT, loadAuthFilesCount);
     };
-  }, [apiBase, loadPluginResources, loadAuthFilesCount]);
+  }, [apiBase, loadPluginResources]);
 
   const pluginResourceGroups = pluginResources.reduce<
     Array<{ pluginID: string; pluginTitle: string; entries: PluginResourceEntry[] }>
@@ -563,50 +553,29 @@ export function MainLayout() {
 
   const navGroups: SidebarNavGroup[] = [
     {
-      id: 'start',
+      id: 'operate',
       labelKey: 'nav_groups.operate',
       items: [
         { path: '/', labelKey: 'nav.dashboard', icon: sidebarIcons.dashboard },
-        { path: '/quick-start', labelKey: 'nav.quick_start', icon: sidebarIcons.quickStart },
-      ],
-    },
-    {
-      id: 'accounts',
-      labelKey: 'nav_groups.gateway',
-      items: [
-        {
-          path: '/accounts',
-          labelKey: 'tpr.nav.accounts',
-          badge: authFilesCount ?? undefined,
-          badgeLabel:
-            typeof authFilesCount === 'number'
-              ? t('sidebar.auth_files_count', { count: authFilesCount })
-              : undefined,
-          icon: sidebarIcons.accounts,
-        },
         { path: '/routing', labelKey: 'nav.routing', icon: sidebarIcons.routing },
-        { path: '/quota', labelKey: 'nav.quota_management', icon: sidebarIcons.quota },
+        { path: '/accounts', labelKey: 'tpr.nav.accounts', icon: sidebarIcons.accounts },
       ],
     },
     {
-      id: 'clients',
+      id: 'observe',
       labelKey: 'nav_groups.observe',
       items: [
-        { path: '/usage', labelKey: 'tpr.nav.usage', icon: sidebarIcons.usage },
-        { path: '/connect', labelKey: 'tpr.nav.connect', icon: sidebarIcons.connect },
-      ],
-    },
-    {
-      id: 'control',
-      labelKey: 'nav_groups.control',
-      items: [
-        { path: '/alerts', labelKey: 'tpr.nav.alerts', icon: sidebarIcons.alerts },
-        { path: '/settings', labelKey: 'tpr.nav.settings', icon: sidebarIcons.settings },
+        { path: '/quota', labelKey: 'tpr.nav.reports', icon: sidebarIcons.quota },
+        {
+          path: '/alerts',
+          labelKey: 'tpr.nav.alerts',
+          badge: activeAlerts.length || undefined,
+          badgeLabel: activeAlerts.length
+            ? t('tpr.alerts.meta', { count: activeAlerts.length })
+            : undefined,
+          icon: sidebarIcons.alerts,
+        },
         { path: '/logs', labelKey: 'tpr.nav.logs', icon: sidebarIcons.logs },
-        ...(supportsPlugin
-          ? [{ path: '/plugins', labelKey: 'nav.plugins', icon: sidebarIcons.plugins }]
-          : []),
-        { path: '/system', labelKey: 'tpr.nav.system', icon: sidebarIcons.system },
       ],
     },
     ...(pluginPageNavItems.length > 0
@@ -618,24 +587,22 @@ export function MainLayout() {
           },
         ]
       : []),
+    {
+      id: 'control',
+      labelKey: 'nav_groups.control',
+      items: [
+        { path: '/connect', labelKey: 'tpr.nav.connect', icon: sidebarIcons.connect },
+        ...(supportsPlugin
+          ? [{ path: '/plugins', labelKey: 'nav.plugins', icon: sidebarIcons.plugins }]
+          : []),
+        { path: '/settings', labelKey: 'tpr.nav.settings', icon: sidebarIcons.settings },
+      ],
+    },
   ];
   const navItems = navGroups.flatMap((group) => flattenNavItems(group.items));
   const navOrder = navItems.map((item) => item.path);
   const getRouteOrder = (pathname: string) => {
-    const trimmedPath =
-      pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
-    const normalizedPath = trimmedPath === '/dashboard' ? '/' : trimmedPath;
-
-    const authFilesIndex = navOrder.indexOf('/accounts');
-    if (authFilesIndex !== -1) {
-      if (normalizedPath === '/auth-files') return authFilesIndex;
-      if (normalizedPath.startsWith('/auth-files/')) {
-        if (normalizedPath.startsWith('/auth-files/oauth-excluded')) return authFilesIndex + 0.1;
-        if (normalizedPath.startsWith('/auth-files/oauth-model-alias')) return authFilesIndex + 0.2;
-        return authFilesIndex + 0.05;
-      }
-    }
-
+    const normalizedPath = sidebarPath(pathname);
     const exactIndex = navOrder.indexOf(normalizedPath);
     if (exactIndex !== -1) return exactIndex;
     const nestedIndex = navOrder.findIndex(
@@ -664,7 +631,7 @@ export function MainLayout() {
     const results = await Promise.allSettled([
       fetchConfig(true),
       loadPluginResources(),
-      loadAuthFilesCount(),
+      alerts.refresh(),
       triggerHeaderRefresh(),
     ]);
     const rejected = results.find((result) => result.status === 'rejected');
@@ -748,6 +715,7 @@ export function MainLayout() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
       if (isSidebarToggleShortcut(event)) {
         event.preventDefault();
         hideRailTooltip();
@@ -777,10 +745,11 @@ export function MainLayout() {
     const accessibleLabel = item.badgeLabel ? `${itemLabel}, ${item.badgeLabel}` : itemLabel;
 
     return (
-      <NavLink
+      <Link
         key={item.path}
         to={item.path}
-        className={({ isActive }) => `${className} ${isActive ? 'active' : ''}`}
+        aria-current={activePath === item.path ? 'page' : undefined}
+        className={activePath === item.path ? className + ' active' : className}
         onClick={() => {
           focusedRailItemRef.current = null;
           setSidebarOpen(false);
@@ -820,7 +789,7 @@ export function MainLayout() {
         ) : (
           renderNavBadge(item.badge)
         )}
-      </NavLink>
+      </Link>
     );
   };
 
@@ -897,7 +866,7 @@ export function MainLayout() {
         isPluginResourcePage ? 'plugin-resource-shell' : ''
       }`}
     >
-      <header className="main-header" ref={headerRef}>
+      <header className="main-header" ref={headerRef} inert={sidebarOpen}>
         <button
           type="button"
           className="sidebar-toggle-floating"
@@ -927,6 +896,8 @@ export function MainLayout() {
             variant="ghost"
             size="sm"
             onClick={() => setSidebarOpen((prev) => !prev)}
+            aria-expanded={sidebarOpen}
+            aria-controls="main-navigation"
             title={mobileSidebarToggleLabel}
             aria-label={mobileSidebarToggleLabel}
           >
@@ -1062,8 +1033,8 @@ export function MainLayout() {
           className={`sidebar-backdrop ${sidebarOpen ? 'visible' : ''}`}
           onClick={() => setSidebarOpen(false)}
           aria-label={t('common.close')}
-          aria-hidden={!sidebarOpen}
-          tabIndex={sidebarOpen ? 0 : -1}
+          aria-hidden="true"
+          tabIndex={-1}
         />
 
         <aside
@@ -1078,18 +1049,30 @@ export function MainLayout() {
                 </span>
               )}
             </div>
+            <button
+              type="button"
+              ref={drawerCloseRef}
+              className="sidebar-close"
+              aria-label={t('common.close')}
+              onClick={() => setSidebarOpen(false)}
+            >
+              {headerIcons.close}
+            </button>
           </div>
 
-          <div className="nav-section">
-            {navGroups.map((group, idx) => (
-              <div className="nav-group" key={group.id}>
-                {!showSidebarLabels && idx > 0 && (
-                  <div className="nav-group-divider" aria-hidden="true" />
-                )}
+          <nav id="main-navigation" className="nav-section" aria-label={t('tpr.nav.main')}>
+            {navGroups.map((group) => (
+              <div
+                role="group"
+                aria-label={t(group.labelKey)}
+                className="nav-group"
+                key={group.id}
+                data-group={group.id}
+              >
                 {group.items.map((item) => renderNavItem(item))}
               </div>
             ))}
-          </div>
+          </nav>
         </aside>
 
         {railTooltip && (
@@ -1111,6 +1094,7 @@ export function MainLayout() {
           className={`content${isLogsPage ? ' content-logs' : ''}${
             isPluginResourcePage ? ' content-plugin-resource' : ''
           }`}
+          inert={sidebarOpen}
           ref={contentRef}
         >
           <main
@@ -1118,7 +1102,7 @@ export function MainLayout() {
               isPluginResourcePage ? ' main-content-plugin-resource' : ''
             }`}
           >
-            {!isPluginResourcePage && !isLogsPage && <AlertsBanner />}
+            {!isPluginResourcePage && !isLogsPage && <AlertsBanner active={activeAlerts} />}
             <SetupGate />
             <PageTransition
               render={(location) => <MainRoutes location={location} />}

@@ -123,6 +123,51 @@
   pointer-events: none;
 }
 
+.guide {
+  stroke: var(--chart-grid);
+  stroke-width: 1;
+}
+
+/* Short weekly overview: smaller type, lighter forecast, a firmer Now marker. */
+.compact {
+  .axisLabel {
+    font-size: 11px;
+  }
+
+  .recorded {
+    stroke-width: 1.75;
+  }
+
+  .projected {
+    stroke-width: 1.5;
+    stroke-dasharray: 4 4;
+    stroke-opacity: 0.85;
+  }
+
+  .nowLine {
+    stroke-width: 1.25;
+  }
+
+  .nowLabel {
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .emptyRing {
+    stroke-width: 1.75;
+  }
+
+  .emptyNote {
+    top: 46%;
+    font-size: 12px;
+  }
+
+  .tooltip {
+    top: 4px;
+    font-size: 12px;
+  }
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

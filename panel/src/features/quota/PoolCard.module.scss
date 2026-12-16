@@ -9,7 +9,8 @@
 .header {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
+  flex-wrap: wrap;
 }
 
 .name {
@@ -35,32 +36,10 @@
 }
 
 .figures {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 28px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
   min-width: 0;
-}
-
-.secondFigure {
-  display: flex;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding-left: 28px;
-  border-left: 1px solid var(--border-color);
-}
-
-.secondLabel {
-  color: var(--text-secondary);
-  font-size: 13.5px;
-}
-
-.secondValue {
-  color: var(--text-primary);
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
 }
 
 .windowRow {
@@ -88,13 +67,18 @@
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 2px 6px;
   min-width: 0;
+
+  .windowLabel {
+    flex-basis: 100%;
+    font-size: 13px;
+  }
 }
 
 .big {
   color: var(--text-primary);
-  font-size: 40px;
+  font-size: 28px;
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -179,13 +163,27 @@
   border-top-style: dashed;
 }
 
+.breakdown {
+  margin-top: 12px;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0;
+
+  > summary {
+    padding: 12px 0 0;
+    color: var(--text-secondary);
+  }
+
+  &[open] > summary {
+    padding-bottom: 12px;
+  }
+}
+
 .accounts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 10px;
-  margin: 14px 0 0;
   padding: 14px 0 0;
-  border-top: 1px solid var(--border-color);
 }
 
 .account {
@@ -232,8 +230,16 @@
     padding: 14px 12px 12px;
   }
 
+  .figures {
+    width: 100%;
+  }
+
   .big {
-    font-size: 34px;
+    font-size: 24px;
+  }
+
+  .of {
+    font-size: 12px;
   }
 
   .stats {

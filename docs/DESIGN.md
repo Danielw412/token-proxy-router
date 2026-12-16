@@ -76,7 +76,8 @@ has to differ, update this file in the same commit.
   current account, ranking and history. A pick is handled only when the request's
   provider has an engine, so other providers use upstream selection untouched.
 - **Storage is bbolt.** Pure Go, crash safe, single file, works on Windows.
-  History retention: full detail for 30 days, hourly to 180 days, then dropped.
+  History retention: quota history keeps full detail for 30 days, then one sample
+  per hour forever. Usage per key is kept forever. Alert events are dropped after 180 days.
   A second process gets a clear error rather than a hang. Router state and settings
   are JSON files in `data/router/`, so routing runs even if the database cannot open.
 - **Only this server's own calls have timeouts.** Upstream model traffic gets none

@@ -159,6 +159,7 @@ const handleTpr = async (
         from: Date.parse(url.searchParams.get('from') ?? '') || now - 3 * DAY,
         to: Date.parse(url.searchParams.get('to') ?? '') || now + 11 * DAY,
         burn: url.searchParams.get('burn') ?? '3h',
+        window: url.searchParams.get('window') === 'session' ? 'session' : 'weekly',
         future: url.searchParams.get('future') ?? 'same',
       },
       zero
@@ -228,6 +229,7 @@ const handleTpr = async (
     const body = parseJson(await readBody(req));
     if (typeof body.account === 'string') {
       pool().active = body.account;
+      pool().mode = 'auto';
       pool().reason = 'You chose this account with Use now.';
     }
     send(res, 200, { ok: true });

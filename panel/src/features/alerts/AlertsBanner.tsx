@@ -3,20 +3,15 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
 import { IconAlertTriangle, IconX } from '@/components/ui/icons';
 import { PrivateText } from '@/components/tpr/Ui';
-import { useTprResource } from '@/hooks/useTprResource';
-import { tprApi } from '@/services/api/tpr';
+import type { AlertEvent } from '@/services/api/tpr';
 import styles from './AlertsBanner.module.scss';
 
-const REFRESH_MS = 60_000;
-
 /** Active alerts, on every page but Alerts itself. Dismissal lasts until a new alert appears. */
-export function AlertsBanner() {
+export function AlertsBanner({ active }: { active: AlertEvent[] }) {
   const { t } = useTranslation();
   const location = useLocation();
-  const { data } = useTprResource(() => tprApi.alertEvents(20), [], { intervalMs: REFRESH_MS });
   const [dismissed, setDismissed] = useState('');
 
-  const active = (data ?? []).filter((event) => event.active);
   const fingerprint = active.map((event) => `${event.at}:${event.kind}`).join('|');
   if (active.length === 0 || dismissed === fingerprint || location.pathname === '/alerts') {
     return null;

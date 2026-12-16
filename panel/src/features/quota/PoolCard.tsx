@@ -1,11 +1,6 @@
+import { Collapsible } from '@/components/ui/Collapsible';
 import { useTranslation } from 'react-i18next';
-import {
-  PrivateEmail,
-  ProviderIcon,
-  ProviderName,
-  QuotaBar,
-  Badge,
-} from '@/components/tpr/Ui';
+import { PrivateEmail, ProviderIcon, ProviderName, QuotaBar, Badge } from '@/components/tpr/Ui';
 import type { BurnWindow, FutureUsage, QuotaPool } from '@/services/api/tpr';
 import {
   formatBurn,
@@ -48,7 +43,8 @@ export function PoolCard({
     : undefined;
   const burnHours = Number.parseInt(burn, 10) || 3;
   const futureMultiplier = future === 'idle' ? 0 : future === 'double' ? 2 : 1;
-  const providerTitle = pool.provider === 'claude' ? 'Claude' : pool.provider === 'codex' ? 'Codex' : pool.provider;
+  const providerTitle =
+    pool.provider === 'claude' ? 'Claude' : pool.provider === 'codex' ? 'Codex' : pool.provider;
   const fiveHourLabel = t('tpr.quota.window_five_hour');
   const weeklyLabel = t('tpr.quota.window_weekly');
 
@@ -62,22 +58,25 @@ export function PoolCard({
         <span className={styles.count}>
           {t('tpr.quota.account_count', { count: pool.accounts.length })}
         </span>
+        {pool.weightNote ? <span className={styles.weight}>{pool.weightNote}</span> : null}
       </header>
 
       <div className={styles.summary}>
         <div className={styles.figures}>
           <div className={styles.figure}>
+            <span className={styles.windowLabel}>{weeklyLabel}</span>
             <span className={styles.big}>{formatPercentValue(pool.remainingPercent)}</span>
             <span className={styles.of}>
               {t('tpr.quota.of_capacity', { capacity: formatPercentValue(pool.capacityPercent) })}
             </span>
-            {pool.weightNote ? <span className={styles.weight}>{pool.weightNote}</span> : null}
           </div>
-          <div className={styles.secondFigure}>
-            <span className={styles.secondLabel}>{fiveHourLabel}</span>
+          <div className={styles.figure}>
+            <span className={styles.windowLabel}>{fiveHourLabel}</span>
             {pool.fiveHourCapacityPercent > 0 ? (
               <>
-                <span className={styles.secondValue}>{formatPercentValue(pool.fiveHourRemainingPercent)}</span>
+                <span className={styles.big}>
+                  {formatPercentValue(pool.fiveHourRemainingPercent)}
+                </span>
                 <span className={styles.of}>
                   {t('tpr.quota.of_capacity', {
                     capacity: formatPercentValue(pool.fiveHourCapacityPercent),
@@ -85,7 +84,7 @@ export function PoolCard({
                 </span>
               </>
             ) : (
-              <span className={styles.secondValue}>—</span>
+              <span className={styles.big}>—</span>
             )}
           </div>
         </div>
@@ -166,45 +165,64 @@ export function PoolCard({
       </div>
 
       {pool.accounts.length > 0 && (
-        <ul className={styles.accounts} aria-label={t('tpr.quota.pool_accounts', { pool: providerTitle })}>
-          {pool.accounts.map((account) => {
-            const name = account.label || account.id;
-            const windowRow = (label: string, value: number | null, resetAt: string | null) => (
-              <div
-                className={styles.windowRow}
-                title={resetAt ? t('tpr.quota.resets', { when: formatWhen(Date.parse(resetAt), locale) }) : undefined}
-              >
-                <span className={styles.windowLabel}>{label}</span>
-                <QuotaBar value={value} color={color} label={`${name} ${label}`} />
-                <span className={styles.windowValue}>{value === null ? '—' : formatPercentValue(value)}</span>
-              </div>
-            );
-            return (
-            <li key={account.id} className={styles.account}>
-              <div className={styles.accountTop}>
-                <span className={styles.accountName}>
-                  <PrivateEmail value={account.email} fallback={name} />
-                </span>
-              </div>
-              {windowRow(weeklyLabel, account.remainingPercent, account.resetAt)}
-              {windowRow(fiveHourLabel, account.fiveHourRemainingPercent, account.fiveHourResetAt)}
-              <div className={styles.accountMeta}>
-                <span>
-                  {account.plan ? <span className={styles.plan}>{account.plan}</span> : null}
-                  {account.weight !== 1 ? ` · ${account.weight}x` : ''}
-                </span>
-                {account.status !== 'ok' ? (
-                  <Badge tone="warn">
-                    {t(`tpr.router.state_${account.status}`, { defaultValue: account.status })}
-                  </Badge>
-                ) : account.resetAt ? (
-                  <span>{t('tpr.quota.resets', { when: formatWhen(Date.parse(account.resetAt), locale) })}</span>
-                ) : null}
-              </div>
-            </li>
-            );
-          })}
-        </ul>
+        <Collapsible className={styles.breakdown} label={t('tpr.quota.account_breakdown')} flush>
+          <ul
+            className={styles.accounts}
+            aria-label={t('tpr.quota.pool_accounts', { pool: providerTitle })}
+          >
+            {pool.accounts.map((account) => {
+              const name = account.label || account.id;
+              const windowRow = (label: string, value: number | null, resetAt: string | null) => (
+                <div
+                  className={styles.windowRow}
+                  title={
+                    resetAt
+                      ? t('tpr.quota.resets', { when: formatWhen(Date.parse(resetAt), locale) })
+                      : undefined
+                  }
+                >
+                  <span className={styles.windowLabel}>{label}</span>
+                  <QuotaBar value={value} color={color} label={`${name} ${label}`} />
+                  <span className={styles.windowValue}>
+                    {value === null ? '—' : formatPercentValue(value)}
+                  </span>
+                </div>
+              );
+              return (
+                <li key={account.id} className={styles.account}>
+                  <div className={styles.accountTop}>
+                    <span className={styles.accountName}>
+                      <PrivateEmail value={account.email} fallback={name} />
+                    </span>
+                  </div>
+                  {windowRow(weeklyLabel, account.remainingPercent, account.resetAt)}
+                  {windowRow(
+                    fiveHourLabel,
+                    account.fiveHourRemainingPercent,
+                    account.fiveHourResetAt
+                  )}
+                  <div className={styles.accountMeta}>
+                    <span>
+                      {account.plan ? <span className={styles.plan}>{account.plan}</span> : null}
+                      {account.weight !== 1 ? ` · ${account.weight}x` : ''}
+                    </span>
+                    {account.status !== 'ok' ? (
+                      <Badge tone="warn">
+                        {t(`tpr.router.state_${account.status}`, { defaultValue: account.status })}
+                      </Badge>
+                    ) : account.resetAt ? (
+                      <span>
+                        {t('tpr.quota.resets', {
+                          when: formatWhen(Date.parse(account.resetAt), locale),
+                        })}
+                      </span>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Collapsible>
       )}
     </article>
   );

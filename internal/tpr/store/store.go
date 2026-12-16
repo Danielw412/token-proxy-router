@@ -32,10 +32,12 @@ const SnapshotName = "data/" + FileName
 // database gets a clear error instead of a hang, on Windows especially.
 var openTimeout = 2 * time.Second
 
-// Retention windows from docs/DESIGN.md.
+// Retention windows from docs/DESIGN.md. Quota history and usage per key are
+// never deleted: quota samples older than FullDetailFor are compacted to one per
+// hour and kept. Only alert events expire, after EventsFor.
 const (
 	FullDetailFor = 30 * 24 * time.Hour
-	HourlyFor     = 180 * 24 * time.Hour
+	EventsFor     = 180 * 24 * time.Hour
 	// retentionBatch bounds one retention transaction, so a large backlog is
 	// worked off in small steps rather than one long write.
 	retentionBatch = 2000
@@ -224,8 +226,9 @@ func (s *Store) RunRetention(ctx context.Context) {
 	}
 }
 
-// ApplyRetention keeps full detail for 30 days, one sample per hour to 180 days,
-// and drops the rest. Its cost follows the rows that are due, not the size of the
+// ApplyRetention keeps full quota detail for 30 days and one sample per hour
+// after that, forever. Usage per key is kept forever. Alert events older than
+// 180 days are dropped. Its cost follows the rows that are due, not the size of the
 // database: each series is read oldest first and stops at the first row to keep.
 func (s *Store) ApplyRetention(now time.Time) error {
 	for {
@@ -243,7 +246,7 @@ func (s *Store) retentionStep(now time.Time) (int, error) {
 	worked := 0
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		fullCut := timeKey(now.Add(-FullDetailFor))
-		dropCut := timeKey(now.Add(-HourlyFor))
+		eventsCut := timeKey(now.Add(-EventsFor))
 		samples, hourly := tx.Bucket(bucketSamples), tx.Bucket(bucketHourly)
 
 		// Move samples past full detail into the hourly series, last one per hour.
@@ -263,20 +266,9 @@ func (s *Store) retentionStep(now time.Time) (int, error) {
 				return nil
 			}
 		}
-		// Drop hourly history past its window, and anything else on the same clock.
-		for _, parent := range []*bolt.Bucket{hourly, tx.Bucket(bucketUsage)} {
-			for _, name := range nestedNames(parent) {
-				n, errDrop := dropOlder(parent.Bucket(name), dropCut, retentionBatch-worked)
-				worked += n
-				if errDrop != nil {
-					return errDrop
-				}
-				if worked >= retentionBatch {
-					return nil
-				}
-			}
-		}
-		n, errEvents := dropOlder(tx.Bucket(bucketEvents), dropCut, retentionBatch-worked)
+		// Hourly quota history and usage per key are kept forever. Only alert
+		// events expire.
+		n, errEvents := dropOlder(tx.Bucket(bucketEvents), eventsCut, retentionBatch-worked)
 		worked += n
 		if errEvents != nil {
 			return errEvents

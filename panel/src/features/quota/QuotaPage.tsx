@@ -9,6 +9,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { EmailVisibility } from '@/features/tprRouter/EmailVisibility';
+import { SectionHeader } from '@/components/tpr/SectionHeader';
 import { useTranslation } from 'react-i18next';
 import { authFilesApi } from '@/services/api';
 import { Button } from '@/components/ui/Button';
@@ -16,14 +18,12 @@ import { Collapsible } from '@/components/ui/Collapsible';
 import { CardLayoutSwitch } from '@/components/ui/CardLayoutSwitch';
 import { EmptyState } from '@/components/ui/EmptyState';
 import {
-  IconEye,
-  IconEyeOff,
   IconFilterAll,
   IconRefreshCw,
   IconSearch,
   IconX,
 } from '@/components/ui/icons';
-import { Page, PageHeader, Pills, ProviderIcon, ProviderName, type PillOption } from '@/components/tpr/Ui';
+import { Page, Pills, ProviderIcon, ProviderName, type PillOption } from '@/components/tpr/Ui';
 import { Select } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StackedColumns } from '@/components/ui/StackedColumns';
@@ -31,7 +31,7 @@ import { readCardLayout, writeCardLayout, type CardLayout } from '@/components/u
 import { useHeaderRefresh } from '@/hooks/useHeaderRefresh';
 import { useNow } from '@/hooks/useNow';
 import { tprApi, type QuotaPoolsResponse } from '@/services/api/tpr';
-import { useAuthStore, useNotificationStore, usePrivacyStore, useQuotaStore, useThemeStore } from '@/stores';
+import { useAuthStore, useNotificationStore, useQuotaStore, useThemeStore } from '@/stores';
 import type { AuthFileItem, ResolvedTheme } from '@/types';
 import { getQuotaCacheKey } from '@/utils/quota/identity';
 import { PoolsPanel } from './PoolsPanel';
@@ -98,8 +98,6 @@ export function QuotaPage() {
   // Compact cards the user opened to full size; not persisted.
   const [expandedCards, setExpandedCards] = useState<ReadonlySet<string>>(() => new Set());
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const showEmails = usePrivacyStore((state) => state.showEmails);
-  const setShowEmails = usePrivacyStore((state) => state.setShowEmails);
   const showNotification = useNotificationStore((state) => state.showNotification);
   const [poolsData, setPoolsData] = useState<QuotaPoolsResponse | null>(null);
   const [poolsRefresh, setPoolsRefresh] = useState(0);
@@ -440,28 +438,19 @@ export function QuotaPage() {
 
   return (
     <Page>
-      <PageHeader
-        title={t('quota_management.title')}
-        meta={
-          <>
-            {t('quota_management.meta_credentials', { count: entries.length })}
-            {' · '}
-            {t('quota_management.meta_loaded', { count: displayLoaded })}
-            {attentionCount > 0 ? ` · ${t('quota_management.meta_attention', { count: attentionCount })}` : ''}
-          </>
-        }
+      <SectionHeader section="reports"
         actions={
           <>
-            <Button variant="secondary" onClick={() => setShowEmails(!showEmails)} aria-pressed={showEmails}>
-              {showEmails ? <IconEyeOff size={15} /> : <IconEye size={15} />}
-              {showEmails ? t('tpr.common.hide_emails') : t('tpr.common.show_emails')}
-            </Button>
+            <EmailVisibility />
             <Button
+              size="sm"
+              variant="secondary"
+              title={t('quota_management.refresh_all_credentials')}
               onClick={() => void handleRefreshAll()}
               disabled={disableControls || loading || batchLoading || refreshingAll}
             >
               <IconRefreshCw size={15} />
-              {t('quota_management.refresh_all_credentials')}
+              {t('tpr.quota.refresh_all')}
             </Button>
           </>
         }
@@ -495,7 +484,14 @@ export function QuotaPage() {
       <Collapsible
         className={styles.accountsSection}
         label={t('tpr.quota.accounts_section')}
-        hint={t('tpr.quota.accounts_section_hint')}
+        hint={
+          <>
+            {t('quota_management.meta_credentials', { count: entries.length })}
+            {' · '}
+            {t('quota_management.meta_loaded', { count: displayLoaded })}
+            {attentionCount > 0 ? ` · ${t('quota_management.meta_attention', { count: attentionCount })}` : ''}
+          </>
+        }
         defaultOpen={!poolProvider}
         key={poolProvider ? 'pooled' : 'other'}
       >

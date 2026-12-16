@@ -45,11 +45,12 @@ const fiveHourWindows = (provider: 'claude' | 'codex', seeds: AccountSeed[], now
   const random = seeded(provider === 'claude' ? 77 : 99);
   return seeds.map((_, index) => ({
     remaining: Math.round(30 + random() * 70),
-    resetAt: iso(now + (1 + index) * HOUR),
+    resetAt: iso(now + (1 + index * 0.75) * HOUR),
   }));
 };
 
 export interface QuotaQuery {
+  window?: 'weekly' | 'session';
   from: number;
   to: number;
   burn: string;
@@ -179,7 +180,30 @@ const buildProjection = (shape: PoolShape, now: number, to: number, future: stri
   return { projected, resets, emptyMarks, poolEmptyAt, remaining, capacity };
 };
 
-const buildPool = (shape: PoolShape, now: number, query: QuotaQuery) => {
+// Use the same balances and reset times as the dashboard's 5-hour meters.
+const sessionShape = (shape: PoolShape, now: number): PoolShape => {
+  const windows = fiveHourWindows(shape.provider, shape.accounts, now);
+  const accounts = shape.accounts.map((account, index) => ({
+    ...account,
+    remaining: windows[index].remaining,
+    resetInHours: (Date.parse(windows[index].resetAt) - now) / HOUR,
+  }));
+  const remaining = accounts.reduce((total, row) => total + row.remaining * row.weight, 0);
+  const burnPerHour = shape.provider === 'claude' ? 68 : 45;
+  return {
+    ...shape,
+    accounts,
+    burnPerHour,
+    recordedShape: (at, emit) => {
+      for (let step = 36; step >= 0; step--) {
+        emit(at - step * HOUR / 12, remaining + step * burnPerHour / 12 - Math.floor(step / 15) * 70);
+      }
+    },
+  };
+};
+
+const buildPool = (source: PoolShape, now: number, query: QuotaQuery) => {
+  const shape = query.window === 'session' ? sessionShape(source, now) : source;
   const recorded: Array<{ at: string; percent: number | null }> = [];
   const pastResets: Array<{ at: string; delta_percent: number; projected: boolean }> = [];
   let previous: { at: number; percent: number } | null = null;

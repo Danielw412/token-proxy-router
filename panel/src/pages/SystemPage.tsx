@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SectionHeader } from '@/components/tpr/SectionHeader';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/Button';
 import { Collapsible } from '@/components/ui/Collapsible';
@@ -10,7 +11,6 @@ import {
   Badge,
   Note,
   Page,
-  PageHeader,
   Panel,
   PrivateEmail,
   ResourceError,
@@ -46,9 +46,8 @@ export function SystemPage() {
 
   return (
     <Page>
-      <PageHeader
-        title={t('tpr.system.title')}
-        meta={
+      <SectionHeader section="settings"
+        actions={
           system.data
             ? t('tpr.system.meta', {
                 version: system.data.version,

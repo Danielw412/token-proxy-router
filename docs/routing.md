@@ -71,24 +71,44 @@ difference for account order, 24 h sooner for the weekly reset, 30 min sooner fo
 5-hour reset, and more than `switch_back_margin_percent` for most remaining, which only
 counts when it ranks first. This is what stops the router flapping.
 
+## Reading the dashboard
+
+Each provider shows the weekly and 5-hour quota left across its accounts. The solid line
+shows recorded quota. The dashed line projects usage at the last three hours' rate and
+includes resets. **On pace** means the pool is projected to have quota throughout the
+period shown. An individual account can run out sooner. Choose **Weekly forecast** or
+**5-hour forecast** to look ahead seven days or five hours.
+
+The row below the graph shows where new conversations go and why. Each account's bars
+show the percentage left and the countdown to reset. A tick on a bar marks a minimum
+you set. When emails are hidden, account numbers refer to positions in the provider's
+account list. Use the eye button to check identities before a switch.
+
+For a longer view, open **Reports → Quota history**. Use **Options** to filter
+accounts, change the burn rate interval or try a different usage forecast.
+**Client usage** shows requests and tokens by API key. **Recent traffic** shows
+successful and failed requests in ten-minute intervals.
+
 ## Manual control
+
+Select **Change route** on the Dashboard or Routing page for the provider you want.
 
 - **Use now** makes an account current and stays automatic from there.
 - **Pin** sends everything to one account, including conversations already running on
-  another. Choose the account under *Route all traffic through* at the top of the Routing
-  page, or with *More → Pin* on its row. An open Codex WebSocket finishes on its account first.
-  If the pinned account becomes unavailable, `manual_fallback` decides: `auto` routes
-  automatically until it returns, `strict` rejects requests.
-- **Automatic** returns to automatic routing.
-- **Roles.** *Normal*; *Reserve* (`reserve_accounts`) is used automatically only when no
-  normal account has quota; *Off* (`disabled_accounts`) is never chosen automatically,
-  though you can still pin it.
+  another. An open Codex WebSocket finishes on its account first.
+  If the pinned account becomes unavailable, choose whether to route automatically
+  until it returns (`manual_fallback: auto`) or reject requests (`strict`).
+- **Return to automatic** removes the pin.
+- Use **…** on an account to set its **Role**. The router uses *Normal* accounts
+  first and *Reserve* accounts (`reserve_accounts`) when no normal account has quota.
+  You can still pin an *Off* account (`disabled_accounts`).
 
 ## Account usage limits
 
-On **Routing**, choose **More → Usage limits** on the account row. To keep 10% of
-the rolling 5-hour quota and 5% of the weekly quota, enter **10** and **5**, then
-save. Set either value to **0** to disable that limit.
+On **Dashboard**, open **…** on the account row. On **Routing**, expand
+**Account roles and limits** to find the same menu. To keep 10% of the
+rolling 5-hour quota and 5% of the weekly quota, enter **10** and **5** under
+**Usage limits**, then save. Set either value to **0** to disable that limit.
 
 When either reported balance reaches its minimum, new requests, including those
 from warm conversations, move to another account. Window starts also stop. A pin
@@ -154,7 +174,7 @@ divided by the number of accounts. With 3 accounts a window starts every 100 min
 ## Expiring banked resets
 
 A banked reset is a reset you can spend to clear an account's usage limits: a Claude reset
-grant or a Codex manual reset credit. The Quota page lists them and has buttons to spend one.
+grant or a Codex manual reset credit. Open **Reports → Quota history** and expand **Account details and resets** to spend one.
 Each expires, and an unspent one is lost.
 
 With `auto_use_expiring_resets` on (the default), the router spends a banked reset
@@ -174,7 +194,7 @@ With `auto_use_expiring_resets` on (the default), the router spends a banked res
   A refusal waits 15 minutes.
 - Every spend and refusal appears in the pool's routing history with kind `reset`.
 
-The router never spends a reset that is not about to expire. Use the Quota page for that.
+The router never spends a reset that is not about to expire. Use **Reports → Quota history** for that.
 
 ## Where the numbers come from
 
