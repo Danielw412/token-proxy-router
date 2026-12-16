@@ -2560,6 +2560,7 @@
     "signed_in": "다시 로그인됨"
   },
   "google_ultra_quota": {
+    "monthly": "월간 공유 할당량",
     "empty_title": "Google(SIWG) OAuth 인증 파일 없음",
     "empty_desc": "할당량을 확인하려면 Google(SIWG) OAuth로 로그인하세요.",
     "idle": "할당량 조회",

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/MoeForge/moego/json"
-	tprcatalog "github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/catalog" // TPR
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/modelcatalog"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -25,9 +25,13 @@ var modelsURLs = []string{
 //go:embed models/models.json
 var embeddedModelsJSON []byte
 
+// One lock publishes both catalogs and their resolved Codex plan capabilities.
 type modelStore struct {
-	mu   sync.RWMutex
-	data *staticModelsJSON
+	mu            sync.RWMutex
+	data          *staticModelsJSON
+	codex         modelcatalog.CodexClientModels
+	codexData     []byte
+	codexRevision uint64
 }
 
 var modelsCatalogStore = &modelStore{}
@@ -62,7 +66,7 @@ func SetModelRefreshCallback(cb ModelRefreshCallback) {
 
 func init() {
 	// Load embedded data as fallback on startup.
-	if err := loadModelsFromBytes(embeddedModelsJSON, "embed"); err != nil {
+	if _, err := publishCatalogBytes(embeddedModelsJSON); err != nil {
 		log.Warnf("registry: failed to parse embedded models.json (embedded catalog may be incomplete or invalid; continuing startup and will rely on remote model refresh): %v", err)
 	}
 }
@@ -195,20 +199,9 @@ func mergeProviderNames(existing, incoming []string) []string {
 	return merged
 }
 
-func loadModelsFromBytes(data []byte, source string) error {
-	data = tprcatalog.WithModels(data) // TPR: models TPR ships ahead of upstream
-	var parsed staticModelsJSON
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return fmt.Errorf("%s: decode models catalog: %w", source, err)
-	}
-	if err := validateModelsCatalog(&parsed); err != nil {
-		return fmt.Errorf("%s: validate models catalog: %w", source, err)
-	}
-
-	modelsCatalogStore.mu.Lock()
-	modelsCatalogStore.data = &parsed
-	modelsCatalogStore.mu.Unlock()
-	return nil
+// CodexEffortFields identifies the upstream model and its configuration-update flag.
+func (model *ModelInfo) CodexEffortFields() (string, *bool) {
+	return model.ID, &model.SupportConfigurationUpdate
 }
 
 func getModels() *staticModelsJSON {
