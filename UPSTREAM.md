@@ -6,7 +6,7 @@ source is based on, and the release workflow stamps them into every binary.
 
 | Component | Upstream repository | Version |
 | --- | --- | --- |
-| Server | router-for-me/CLIProxyAPI | v8.1.28 |
+| Server | router-for-me/CLIProxyAPI | v8.1.31 |
 | Panel | router-for-me/Cli-Proxy-API-Management-Center | v1.29.8 |
 
 ## Picked ahead of a release
