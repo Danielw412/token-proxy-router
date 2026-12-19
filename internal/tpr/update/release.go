@@ -38,7 +38,7 @@ const (
 
 // Version metadata stamped into release builds by the Makefile and release workflow.
 var (
-	UpstreamVersion = "v8.1.28"
+	UpstreamVersion = "v8.1.31"
 	PanelVersion    = "v1.29.8"
 )
 
