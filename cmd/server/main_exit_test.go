@@ -53,6 +53,7 @@ func newServerExitCommand(t *testing.T, dir string, args ...string) (*exec.Cmd, 
 		"DEPLOY=", "WRITABLE_PATH=", "writable_path=",
 		"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1",
 		"NO_PROXY=127.0.0.1,localhost",
+		"TPR_HOME="+dir, // TPR: the default config lives here, never the real data folder
 	)
 	stdout := &bytes.Buffer{}
 	stderr := &bytes.Buffer{}
