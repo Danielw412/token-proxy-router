@@ -51,7 +51,7 @@ After a merge, run `make check`, and add any new upstream file you touched to th
 | Upstream file | Change |
 | --- | --- |
 | `cmd/server/main.go` | One import. At the top of `main`, `tprcli.Dispatch` runs `tpr` subcommands and `DefaultConfigPath` moves the default config to the data folder. `tprcli.BeforeConfigLoad` handles first run and a staged restore, in the local-config branch only, so the Postgres, Git, object store and Home modes are untouched. Since v8.0.76, `main` only runs these hooks and then `os.Exit(run())`. Three version lines say "Token Proxy Router". |
-| `cmd/server/main_exit_test.go` | `TestMissingConfigExitsWithFailure` is skipped: a missing config starts first-run setup in TPR. |
+| `cmd/server/main_exit_test.go` | `TestMissingConfigExitsWithFailure` is skipped: a missing config starts first-run setup in TPR. `newServerExitCommand` points `TPR_HOME` at the test's folder, because TPR reads its default config there. |
 | `internal/managementasset/updater.go` | The `tprPanelEmbedded` constant. `StartAutoUpdater` returns early, and `EnsureLatestManagementHTML` only reports whether an override file exists, so there is no runtime download and no hosted fallback. Upstream's code stays below these checks, so merges stay clean. |
 | `internal/api/server_management.go` | One import. `serveManagementControlPanel` calls `webui.Serve` first. `MANAGEMENT_STATIC_PATH` still selects a local file, which never gets overwritten. |
 | `internal/api/server_routes.go` | `GET /` redirects to the panel instead of answering JSON (`tpr doctor` recognises an old CLIProxyAPI by upstream's JSON, so keep the two different), and `HEAD /api/hello` answers 200 for Claude Code's connectivity probe. |
