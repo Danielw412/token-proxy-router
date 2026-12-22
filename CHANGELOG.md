@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.17
+
+### Added
+
+- Claude Opus 5.6 and Sonnet 5.6, including native web search. Both use adaptive thinking only,
+  so requests that ask for a thinking budget are converted.
+
+### Changed
+
+- Synced upstream server v8.1.36 and panel v1.29.8. Upstream's changes include Persistent mode
+  for Codex requests, lower memory use on large Codex requests, optional `account-id` for
+  configured API keys, and a read-only `-check-config` command.
+- GPT-6.3 Astra now comes from upstream's model catalogs instead of TPR's bundled entry.
+
 ## v1.0.16
 
 ### Changed
