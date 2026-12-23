@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.18
+
+### Changed
+
+- Synced upstream panel v1.29.9. Its only change updates a sponsor provider that TPR does not
+  ship, so the panel is unchanged.
+
 ## v1.0.17
 
 ### Added
