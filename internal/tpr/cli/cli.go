@@ -77,6 +77,7 @@ func BeforeConfigLoad(configPath string) {
 		return
 	}
 	setup.SetActiveConfigPath(configPath)
+	service.RaisePriority()
 	if err := home.Ensure(); err != nil {
 		log.Errorf("create data folder: %v", err)
 		return

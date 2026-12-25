@@ -76,6 +76,7 @@ func TestRenderUnitEscapesAndPassesHome(t *testing.T) {
 		"WorkingDirectory=/data dir%%\n",
 		`Environment="TPR_HOME=/data dir%%"`,
 		"Restart=always",
+		"CPUWeight=1000\n",
 		"WantedBy=default.target",
 	} {
 		if !strings.Contains(unit, want) {
