@@ -9,6 +9,7 @@ import (
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/cache"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	responsesclaude "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/claude/openai/responses"
 	translatorcommon "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/common"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
@@ -119,7 +120,7 @@ func RestoreClaudeWebSearchResultsContextDoc(ctx context.Context, doc *ojson.Doc
 	if doc == nil || doc.Len() == 0 {
 		return false
 	}
-	messages := doc.Get("messages")
+	messages := reqbody.Messages(doc, "web_search_tool_result") // TPR: nothing to restore without one
 	if !messages.IsArray() {
 		return false
 	}

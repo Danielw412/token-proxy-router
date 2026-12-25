@@ -46,7 +46,7 @@ func TestUsageLimitIsAccountWideByDefault(t *testing.T) {
 	// A websocket failure record carries the error body but no quota headers.
 	e.ObserveUsage(UsageObservation{AuthID: accA, Provider: "codex", Model: "gpt-5.5", Failed: true, Status: 429,
 		Body: `{"error":{"type":"usage_limit_reached","resets_in_seconds":3600}}`})
-	if !e.isBlocked(accA, e.now()) {
+	if !e.st.Accounts[accA].blocked(e.now()) {
 		t.Fatal("usage limit should block the account (the proxy default cools the whole credential)")
 	}
 }
@@ -77,7 +77,7 @@ func TestModelSpecificLimitDoesNotBlockTheAccount(t *testing.T) {
 	// A per-model limit while A's main windows have plenty left.
 	e.ObserveUsage(UsageObservation{AuthID: accA, Provider: "codex", Model: "gpt-5.3-codex-spark", Failed: true, Status: 429,
 		Body: `{"error":{"type":"usage_limit_reached","resets_in_seconds":3600}}`})
-	if e.isBlocked(accA, e.now()) {
+	if e.st.Accounts[accA].blocked(e.now()) {
 		t.Fatal("account-wide block for a model-specific limit")
 	}
 	// Spark requests detour (binding kept); other models stay on A.
@@ -211,7 +211,7 @@ func TestOutOfOrderUsageDoesNotOverwriteNewerQuota(t *testing.T) {
 		"x-codex-primary-used-percent": {"80"}, "x-codex-primary-window-minutes": {"300"}}})
 	e.ObserveUsage(UsageObservation{AuthID: accA, Provider: "codex", At: newer.Add(-5 * time.Minute), Headers: map[string][]string{
 		"x-codex-primary-used-percent": {"20"}, "x-codex-primary-window-minutes": {"300"}}})
-	if r, _ := e.remaining(accA, clk.now()); r != 20 {
+	if r, _ := e.st.Accounts[accA].remaining(clk.now()); r != 20 {
 		t.Fatalf("older record overwrote newer data: remaining=%v", r)
 	}
 }

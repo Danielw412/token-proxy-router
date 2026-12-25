@@ -515,6 +515,7 @@ func (h *ClaudeCodeAPIHandler) forwardClaudeStreamWithState(c *gin.Context, flus
 			}
 			_, _ = c.Writer.Write(chunk)
 		},
+		WriteDeltas: func(frames []byte, _ int, _ string) { state.tprWriteDeltas(c.Writer, frames) }, // TPR: skips parsing them again
 		WriteTerminalError: func(errMsg *interfaces.ErrorMessage) {
 			state.FlushPendingLine()
 			if errMsg == nil {

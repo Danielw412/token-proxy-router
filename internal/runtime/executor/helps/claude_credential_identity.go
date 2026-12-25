@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	claudeauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/claude"
 	homekv "github.com/router-for-me/CLIProxyAPI/v8/internal/home"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
@@ -891,6 +892,9 @@ func (v *claudeRootMetadataValidator) Write(p []byte) (int, error) {
 func validateClaudeDocMetadataRoot(doc *ojson.Doc) error {
 	if doc == nil || doc.Len() == 0 {
 		return fmt.Errorf("request must be a JSON object")
+	}
+	if reqbody.Sound(doc) { // TPR: valid JSON without a repeated key, checked once per request
+		return nil
 	}
 	v := claudeRootMetadataValidator{}
 	v.stack = v.stackBuf[:0]

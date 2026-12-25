@@ -41,6 +41,7 @@ jobs:
         run: |
           go vet ./cmd/server ./internal/managementasset ./internal/api/...
           go test ./cmd/server ./internal/managementasset ./internal/api/...
+          go test -run '^(Test|Fuzz)TPR|SchedulerFront|BorrowedPick' ./internal/logging ./internal/signature ./internal/thinking ./internal/runtime/executor/... ./sdk/api/handlers/... ./sdk/cliproxy/auth ./sdk/translator
       - name: Build without cgo
         env:
           CGO_ENABLED: "0"

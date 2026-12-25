@@ -250,6 +250,10 @@ type StreamForwardOptions struct {
 	// WriteChunk writes a single data chunk to the response body. It should not flush.
 	WriteChunk func(chunk []byte)
 
+	// WriteDeltas optionally replaces WriteChunk for count whole plain deltas, the last
+	// of type last. TPR: see tpr_stream_lane.go.
+	WriteDeltas func(frames []byte, count int, last string)
+
 	// ChunkError optionally reports that WriteChunk emitted a terminal failure.
 	// The failure is passed to cancel without writing another terminal payload.
 	ChunkError func() *interfaces.ErrorMessage
@@ -400,16 +404,24 @@ func (h *BaseAPIHandler) ForwardStream(c *gin.Context, flusher http.Flusher, can
 		return false
 	}
 
+	lane := tprAttachStreamLane(c, cancel, data, opts, &writeChunk, handleChunk) // TPR: the executor writes plain deltas itself
+	defer lane.Detach()                                                          // TPR
 	for {
+		lane.Release() // TPR: it may write while this loop waits
 		select {
+		case <-lane.Gone(): // TPR: it ended the reply
+			return
 		case <-c.Request.Context().Done():
 			cancel(c.Request.Context().Err())
 			return
 		case chunk, ok := <-data:
+			lane.Hold() // TPR
 			if handleChunk(chunk, ok) {
 				return
 			}
+			lane.Wrote(chunk) // TPR
 		case errMsg, ok := <-errs:
+			lane.Hold() // TPR
 			if !ok {
 				errs = nil
 				continue
@@ -443,6 +455,7 @@ func (h *BaseAPIHandler) ForwardStream(c *gin.Context, flusher http.Flusher, can
 				stopWaitKeepAlive = func() {}
 			}
 		case <-waitKeepAliveC:
+			lane.Hold() // TPR
 			if waitSignal != nil && waitSignal.isActive() {
 				writeKeepAlive()
 				if !flush() {
@@ -450,6 +463,7 @@ func (h *BaseAPIHandler) ForwardStream(c *gin.Context, flusher http.Flusher, can
 				}
 			}
 		case <-keepAliveC:
+			lane.Hold() // TPR
 			writeKeepAlive()
 			if !flush() {
 				return

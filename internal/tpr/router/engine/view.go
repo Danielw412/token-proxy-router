@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -157,24 +158,25 @@ func (e *Engine) View(historyLimit int) View {
 	case e.st.Mode == ModeManual && e.st.Pinned != "":
 		// Same rule as Pick: a pin is honoured whenever the proxy offers the
 		// account, even if the router believes its quota is exhausted.
-		if e.hostOK(e.st.Pinned, now) && !e.atLimit(e.st.Pinned, now) {
+		pin := e.st.Accounts[e.st.Pinned]
+		if e.hostOK(pin, now) && !e.atLimit(pin, now) {
 			v.Routing = e.st.Pinned
 			v.RoutingNote = "Pinned manually"
-			if a := e.st.Accounts[e.st.Pinned]; a != nil && a.BlockedUntil.After(now) {
-				v.RoutingNote = fmt.Sprintf("Pinned manually. Its quota looks exhausted until %s, so requests may fail until then", a.BlockedUntil.Local().Format("Mon 3:04 PM"))
+			if pin.blocked(now) {
+				v.RoutingNote = fmt.Sprintf("Pinned manually. Its quota looks exhausted until %s, so requests may fail until then", pin.BlockedUntil.Local().Format("Mon 3:04 PM"))
 			}
 		} else if e.settings.ManualFallback == FallbackStrict {
 			v.RoutingNote = "Pinned account unavailable — requests are rejected (strict)"
-		} else if ranked := e.rank(e.knownIDs(), now, ""); len(ranked) > 0 {
-			v.Routing = ranked[0]
+		} else if first := e.best(now, nil); first != nil {
+			v.Routing = first.ID
 			v.RoutingNote = "Pinned account unavailable — routing automatically until it returns"
-		} else if e.atLimit(e.st.Pinned, now) {
+		} else if e.atLimit(pin, now) {
 			v.RoutingNote = "Pinned account reached its usage limit"
 		}
-	case e.atLimit(e.st.Active, now):
+	case e.atLimit(e.st.Accounts[e.st.Active], now):
 		v.RoutingNote = "Account usage limit reached"
-		if ranked := e.rank(e.knownIDs(), now, ""); len(ranked) > 0 {
-			v.Routing = ranked[0]
+		if first := e.best(now, nil); first != nil {
+			v.Routing = first.ID
 		}
 	default:
 		v.Routing = e.st.Active
@@ -183,15 +185,15 @@ func (e *Engine) View(historyLimit int) View {
 
 	stale := time.Duration(e.settings.StaleAfterMinutes) * time.Minute
 	autos, _ := e.autoStarts(now)
-	for _, id := range e.knownIDs() {
-		a := e.st.Accounts[id]
+	for _, a := range e.known(now) {
+		id := a.ID
 		av := AccountView{
 			ID:           id,
-			Label:        e.label(id),
+			Label:        a.label(),
 			Email:        a.Email,
 			Plan:         a.Plan,
-			Role:         e.settings.Role(id),
-			Order:        e.settings.OrderIndex(id),
+			Role:         a.role,
+			Order:        a.order,
 			Active:       id == v.Routing,
 			Pinned:       e.st.Mode == ModeManual && id == e.st.Pinned,
 			PollError:    a.PollError,
@@ -212,26 +214,26 @@ func (e *Engine) View(historyLimit int) View {
 		switch {
 		case av.Role == RoleOff:
 			av.State, av.Detail = "off", "Excluded from automatic routing"
-		case e.atLimit(id, now):
+		case e.atLimit(a, now):
 			av.State, av.Detail = "limited", "Reserved quota reached"
 		case a.BlockedUntil.After(now):
 			av.State = "exhausted"
 			av.BlockedUntil = a.BlockedUntil
 			av.Detail = fmt.Sprintf("%s until %s", a.BlockReason, a.BlockedUntil.Local().Format("Mon 3:04 PM"))
-		case !e.hostOK(id, now):
+		case !e.hostOK(a, now):
 			av.State, av.Detail = "unavailable", "Unavailable in the proxy"
 			if a.hostDisabled {
 				av.Detail = "Disabled in the proxy"
 			}
 		case a.Quota == nil || !a.Quota.Known():
 			av.State, av.Detail = "unknown", "Waiting for quota data"
-		case e.low(id, now):
-			r, _ := e.remaining(id, now)
+		case e.low(a, now):
+			r, _ := a.remaining(now)
 			av.State, av.Detail = "low", fmt.Sprintf("%.0f%% left — below the %.0f%% switch threshold", r, e.settings.SwitchThresholdPercent)
 		default:
 			av.State = "ok"
 		}
-		av.Window, av.WindowResetAt = e.windowState(id, now)
+		av.Window, av.WindowResetAt = a.windowState(now)
 		if at, ok := autos[id]; ok {
 			av.AutoStartAt = at
 			if at.Before(now) {
@@ -319,6 +321,21 @@ type SessionView struct {
 
 // SessionViews lists sessions, most recently active first.
 func (e *Engine) SessionViews() []SessionView {
+	out := e.sessionViews()
+	// Sorting thousands of sessions takes a while, so it happens outside the lock.
+	slices.SortFunc(out, func(a, b SessionView) int {
+		if c := b.LastSeen.Compare(a.LastSeen); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	if len(out) > maxSessionViews {
+		out = out[:maxSessionViews]
+	}
+	return out
+}
+
+func (e *Engine) sessionViews() []SessionView {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
@@ -338,15 +355,6 @@ func (e *Engine) SessionViews() []SessionView {
 		out = append(out, SessionView{ID: id, Account: b.Account, Label: e.label(b.Account), Last: b.Last,
 			BoundAt: b.BoundAt, LastSeen: b.LastSeen, Requests: b.Requests, State: state})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if !out[i].LastSeen.Equal(out[j].LastSeen) {
-			return out[i].LastSeen.After(out[j].LastSeen)
-		}
-		return out[i].ID < out[j].ID
-	})
-	if len(out) > maxSessionViews {
-		out = out[:maxSessionViews]
-	}
 	return out
 }
 
@@ -357,16 +365,16 @@ func (e *Engine) DrainOrder() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
-	ids := make([]string, 0, len(e.st.Accounts))
-	for id, a := range e.st.Accounts {
-		if !a.EverInRoster || a.inRoster {
-			ids = append(ids, id)
-		}
+	listed := func(a *Account) bool { return !a.EverInRoster || a.inRoster }
+	ids := make([]string, 0, len(e.accounts))
+	active := e.st.Accounts[e.st.Active]
+	if active != nil && listed(active) && e.usableAuto(active, now) {
+		ids = append(ids, active.ID)
+	} else {
+		active = nil
 	}
-	sort.Strings(ids)
-	active := e.st.Active
-	if active == "" || !slices.Contains(ids, active) || !e.usableAuto(active, now) {
-		return e.rank(ids, now, "")
+	for _, item := range e.rank(now, active, listed) {
+		ids = append(ids, item.account.ID)
 	}
-	return append([]string{active}, e.rank(ids, now, active)...)
+	return ids
 }

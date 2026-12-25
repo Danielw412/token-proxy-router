@@ -46,6 +46,7 @@ type UpstreamRequestLog struct {
 	AuthLabel  string
 	AuthType   string
 	AuthValue  string
+	TPRShared  bool // TPR: Body never changes again, so a capture may keep it without a copy
 }
 
 type upstreamAttempt struct {
@@ -261,12 +262,18 @@ func buildDeferredAPIRequestCallback(capturedInfo UpstreamRequestLog, index int,
 }
 
 func deferAPIRequestToCapture(capture *logging.DeferredAPICapture, info UpstreamRequestLog) (logging.DeferredAPIRequest, int, bool) {
+	if request, bytesUsed, ok, done := tprCaptureRequest(capture, info); done { // TPR
+		return request, bytesUsed, ok
+	}
 	capturedInfo := info
 	buildRenderer := func(index int, capturedAt time.Time, capturedBody []byte, bodyEmpty, bodyTruncated bool) logging.DeferredAPIRequestRenderer {
 		return newDeferredAPIRequestLog(capturedInfo, index, capturedAt, capturedBody, bodyEmpty, bodyTruncated)
 	}
 	if len(info.Body) == 0 && info.BodyWriter != nil {
 		return capture.RecordRequestRendererFromWriterTo(info.BodyLen, info.BodyWriter, buildRenderer)
+	}
+	if info.TPRShared { // TPR
+		return capture.TPRRecordSharedRequest(info.Body, buildRenderer)
 	}
 	return capture.RecordRequestRenderer(info.Body, buildRenderer)
 }

@@ -18,6 +18,9 @@ LDFLAGS := -s -w \
 
 # Packages upstream owns that carry a TPR hook.
 TOUCHED := ./cmd/server ./internal/api/... ./internal/managementasset ./sdk/api/handlers/openai
+# Larger upstream packages with hooks, of which only TPR's own tests run.
+HOOKED := ./internal/logging ./internal/signature ./internal/thinking ./internal/runtime/executor/... ./sdk/api/handlers/... ./sdk/cliproxy/auth ./sdk/translator
+HOOK_TESTS := ^(Test|Fuzz)TPR|SchedulerFront|BorrowedPick
 
 PLATFORMS := linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64
 
@@ -42,6 +45,7 @@ check:
 	@unformatted="$$(gofmt -l cmd internal/tpr)"; if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
 	$(GO) vet ./internal/tpr/... $(TOUCHED)
 	$(GO) test ./internal/tpr/... $(TOUCHED)
+	$(GO) test -run '$(HOOK_TESTS)' $(HOOKED)
 	cd panel && bun install --frozen-lockfile && bun run type-check && bun run test
 
 # Everything a release contains, built locally into dist/.

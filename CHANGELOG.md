@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Requests need far less of the machine. In benchmarks of whole requests, Codex turns take less
+  than a fifth of the CPU time they took and Claude Code turns about a quarter, with half the
+  memory allocated. The first byte of a long turn arrives four times sooner, and five to six times
+  sooner on an overloaded machine. While a reply trickles in token by token the saving is smaller,
+  about 40%. What is sent to the providers and returned to clients is unchanged.
+- Choosing an account takes a fifth of the time it took.
+- Streamed text reaches the client in one step instead of passing through four stages, which
+  matters most when the machine is busy.
+- The Linux service has a CPU weight of 1000, ten times that of other user services, so requests
+  stay fast while builds or agents use every CPU. The server applies it at the next start after an
+  update, unless you set a weight yourself. On Windows the server runs at above-normal priority.
+- Saving the routing state takes half as long and no longer holds up requests.
+
 ## v1.0.18
 
 ### Changed

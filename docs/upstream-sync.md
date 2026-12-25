@@ -95,6 +95,57 @@ After a merge, check that `publishCatalogBytes` and `loadCodexClientModelsFromBy
 the only places that store a catalog. `TestRefreshedUpstreamCatalogKeepsBundledModels` fails if the refresh path stops
 calling the hook.
 
+## Speed
+
+These hooks make requests cheaper without changing what is sent or returned. After a merge that
+touches one of these files, check that with `TestWireDump` (`internal/tpr/e2e/wire_test.go` says how)
+and compare `go test ./internal/tpr/e2e/ -run '^$' -bench Proxy` before and after.
+
+If a conflict here is hard to resolve, drop the hook: upstream's code works without it. For the
+stream hooks, drop the one in the executor (`NewReader` and `Start`) and the rest does nothing.
+
+| Upstream file | Change |
+| --- | --- |
+| `sdk/cliproxy/executor/types.go` | `StreamChunk.Mark` numbers a chunk for `internal/tpr/stream`. |
+| `internal/runtime/executor/codex_executor_stream.go` | One import. Request: `ExecuteStream` calls `tprDetachInput` before the compaction step, `attach` before the encrypted reasoning check, `relevant` before the request is built, and `logBody` for the request log. Reply: it reads through `tprstream.NewReader`, starts it before the stream loop when events pass through untranslated (`modelOnly`), and marks the chunks it sends. |
+| `internal/runtime/executor/claude_executor_stream.go`, `claude_executor_execute.go` | Request: `reqbody.Track` after `ojson.NewDoc`; `TPRTranslateRequestPair` and `tprSignAnthropicMessagesBody` replace upstream's calls; `headerBody` from `reqbody.ForHeaders` replaces `bodyForUpstream` where settings are read (five places), never where the body is sent; `TPRShared` on the request log. Reply, only in `claude_executor_stream.go`: the same as for Codex, in the branch that forwards Claude's events to a Claude client. |
+| `internal/runtime/executor/claude_executor_tokens.go` | One import. `reqbody.Track` twice, `headerBody` in two places, `TPRShared`. |
+| `internal/runtime/executor/claude_executor.go` | One import. `tprSignaturesSettled` guards the commentary and signature steps, `tprMessagesCheckingDuplicate` avoids a copy, `reqbody.EmptyTextMessages` replaces a `Get`. |
+| `internal/runtime/executor/claude_executor_cloaking.go` | One import. `reqbody.EachCacheControl` answers `forEachClaudeCacheControlPathDoc`, `reqbody.SystemMessages` in the title helper check, `reqbody.Distinct` and an early `confirmedClaudeCode` in the cache mode checks. |
+| `internal/runtime/executor/claude_executor_request.go`, `helps/claude_advisor_state.go`, `helps/claude_tool_property_names.go`, `helps/claude_web_search_results.go`, `helps/tool_call_ids.go` | One import and one line each: a `reqbody` function replaces `doc.Get("messages")` and returns nothing when no block concerns the step. |
+| `internal/runtime/executor/claude_signing.go` | One import. `parseString` finds the closing quote with `reqbody.StringEnd`. |
+| `internal/runtime/executor/helps/claude_credential_identity.go` | One import. `validateClaudeDocMetadataRoot` returns early when `reqbody.Sound`. |
+| `internal/runtime/executor/tpr_claude_request.go`, `helps/tpr_translate.go`, `internal/logging/tpr_shared_capture.go`, `internal/thinking/tpr_summary.go` and their tests, `sdk/api/handlers/tpr_settings_test.go` | New files. |
+| `internal/thinking/summary.go` | `tprHasSummaryConfig` before the body is validated. |
+| `sdk/cliproxy/auth/conductor_stream.go` | One import. `wrapStreamResultWithCancelAndAuthResolver` turns direct delivery off when it rewrites model names. |
+| `sdk/api/handlers/handlers_execution.go`, `handlers_stream.go` | One import. The effort, tier and generate setters read `reqbody.Settings(rawJSON)`. In `handlers_stream.go`, `executeStreamWithAuthManagerFormats` also starts a lane, turns it off for stream interceptors, and tells it when a chunk is passed on and done with. |
+| `sdk/api/handlers/stream_forwarder.go` | A `WriteDeltas` option. `ForwardStream` attaches the lane, holds it while it writes and releases it while it waits. |
+| `sdk/api/handlers/tpr_stream_lane.go` | New file. Connects the two above to `internal/tpr/stream`. |
+| `sdk/api/handlers/claude/code_handlers.go` | One `WriteDeltas` line. |
+| `sdk/api/handlers/openai/openai_responses_handlers.go` | One import and one `WriteDeltas` line. `prepareCodexRequestPayload` calls `codexinput.Keep`, and `handleStreamingResponse` calls `codexinput.Drop`. |
+| `sdk/api/handlers/claude/tpr_deltas.go`, `sdk/api/handlers/openai/tpr_deltas.go`, and their tests | New files. Write plain deltas without parsing them again. |
+| `internal/api/middleware/response_writer.go` | `captureCurrentHeaders` returns early when nothing changed since the last capture. |
+| `internal/api/middleware/request_logging.go` | One line in `deferredRequestBodyCapture.Read` sizes the buffer for the request body once. |
+| `internal/api/middleware/tpr_headers.go`, `tpr_headers_test.go` | New files for both. |
+| `internal/runtime/executor/codex_websockets_stream.go` | `prepareCodexWebsocketStream` calls `tprDetachInput`, `attach` and `relevant` too. `baseModel` moves up one statement. |
+| `internal/runtime/executor/tpr_codex_input.go`, `tpr_codex_input_test.go` | New files. Codex's request steps run without the plain items of the input. |
+| `sdk/translator/tpr_hooks.go` | New file. Reports whether a plugin sees request bodies. |
+| `internal/runtime/executor/helps/ojson_body.go`, `tpr_ojson_body.go`, `tpr_ojson_body_test.go` | `NewOJSONDocBody` returns TPR's reader, which needs no second goroutine. The other two files are new. |
+| `internal/runtime/executor/helps/logging_helpers.go`, `tpr_request_log.go`, `tpr_request_log_test.go`, `internal/logging/tpr_request_capture.go` | `deferAPIRequestToCapture` tries `tprCaptureRequest` first, which keeps no copy of a Codex input. The `TPRShared` field, and one branch that keeps such a body without a copy. The other files are new. |
+| `internal/signature/gpt_validation.go`, `tpr_gpt.go`, `tpr_gpt_test.go` | One check in `InspectGPTReasoningSignature`. The other two files are new. |
+
+After a merge, check that these still hold:
+
+- Every stage between the executor and `ForwardStream` still only passes on
+  `content_block_delta` and the `response.*.delta` events listed in `internal/tpr/stream/frame.go`.
+  A new stage that reads or changes them must call `tprstream.FromContext(ctx).Off()`.
+- `TestTPRDetachedInputMatchesUpstream` passes. If a merge adds a request step that reads or
+  changes Codex's `input`, add its item types to `tprItems` in that test first.
+- `TestTPRClaudeRequestIsUnchanged` passes. Claude's header code reads a stand-in without the text
+  of ordinary messages (`reqbody.ForHeaders`), so if upstream derives something new from the
+  messages, add a case that uses it to that test first.
+- `StreamChunk` values still travel from the executor to the handler as they are, so `Mark` survives.
+
 ## Router, store, quota, alerts, health, key usage
 
 Every hook is marked `// TPR:`, and `internal/tpr/router/README.md` explains how it attaches.
@@ -105,7 +156,8 @@ Every hook is marked `// TPR:`, and `internal/tpr/router/README.md` explains how
 | `sdk/cliproxy/tpr_hooks.go` | New file. `Service.TPRAttachment` hands that hook the auth manager and a config reader. |
 | `sdk/cliproxy/auth/tpr_hooks.go`, `tpr_hooks_test.go` | New files. `Manager.SetSchedulerFront` keeps the router in front of the plugin scheduler. |
 | `sdk/cliproxy/auth/conductor.go` | One `schedulerFront` field on `Manager`. |
-| `sdk/cliproxy/auth/conductor_selection.go` | One line in `SetPluginScheduler` chains through the front. |
+| `sdk/cliproxy/auth/conductor_selection.go` | One line in `SetPluginScheduler` chains through the front. `pickNextLegacy` and `pickNextMixedLegacy` each call `tprPick` right after the check for no candidates. |
+| `sdk/cliproxy/auth/tpr_selection.go`, `tpr_selection_test.go` | New files. `tprPick` lets the native router decide without copying every account. |
 | `internal/logging/requestmeta.go` | Stores attempt `(provider, authID)` on `responseHeadersHolder` and notifies TPR's early response-header observer in `SetResponseHeaders` and `MergeResponseHeaders`. |
 | `internal/logging/tpr_header_observer.go`, `tpr_header_observer_test.go` | New files. Early quota header observer callback for TTFT routing updates. |
 | `internal/runtime/executor/helps/usage_helpers.go` | One call in `NewUsageReporter` tags the attempt context with `(provider, auth.ID)` via `internallogging.SetResponseHeadersAuth`. |
@@ -116,6 +168,8 @@ After a merge, check that these still hold:
 
 - `SetPluginScheduler` is still the only place that writes `Manager.pluginScheduler` outside
   `tpr_hooks.go`. A new write would bypass the front.
+- `tprPick` still handles availability, rejections and the selection ID like
+  `availableAuthsForSelector` and `pickViaPluginScheduler`.
 - `pickViaPluginScheduler` still passes the session metadata that `session.Enrich` computes,
   `canonical_session_id` and `parent_session_id`. Claude's `metadata.user_id` reaches the router
   that way, because the scheduler never sees the request body.

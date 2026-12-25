@@ -19,6 +19,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/misc"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
@@ -410,7 +411,7 @@ func claudeDocHasSignedThinkingBlock(doc *ojson.Doc) bool {
 	if doc == nil {
 		return false
 	}
-	return claudeMessagesHaveSignedThinkingBlock(doc.Get("messages"))
+	return claudeMessagesHaveSignedThinkingBlock(reqbody.Messages(doc, "thinking", "redacted_thinking")) // TPR
 }
 
 func claudeMessagesHaveSignedThinkingBlock(messages ojson.Result) bool {

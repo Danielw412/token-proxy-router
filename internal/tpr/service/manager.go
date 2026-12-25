@@ -176,7 +176,8 @@ func RenderUnit(exe, dataDir string, setHome bool) string {
 	if setHome {
 		fmt.Fprintf(&b, "Environment=%s\n", systemdQuote(home.EnvHome+"="+dataDir))
 	}
-	b.WriteString("Restart=always\nRestartSec=3\nTimeoutStopSec=30\n\n")
+	b.WriteString("Restart=always\nRestartSec=3\nTimeoutStopSec=30\n")
+	fmt.Fprintf(&b, "CPUWeight=%s\n\n", cpuWeight)
 	b.WriteString("[Install]\nWantedBy=default.target\n")
 	return b.String()
 }

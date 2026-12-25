@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -129,7 +130,7 @@ func NormalizeClaudeToolPropertyNamesDoc(doc *ojson.Doc) {
 		}
 		return true
 	})
-	doc.Get("messages").ForEach(func(messageIndex, message ojson.Result) bool {
+	reqbody.Messages(doc, "tool_addition").ForEach(func(messageIndex, message ojson.Result) bool { // TPR
 		message.Get("content").ForEach(func(partIndex, part ojson.Result) bool {
 			if part.Get("type").String() != "tool_addition" || part.Get("tool.type").String() != "tool_definition" {
 				return true

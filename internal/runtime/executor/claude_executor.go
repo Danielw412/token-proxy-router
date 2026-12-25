@@ -18,6 +18,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	sigcompat "github.com/router-for-me/CLIProxyAPI/v8/internal/signature"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	responsesclaude "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/claude/openai/responses"
 	translatorcommon "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/common"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
@@ -99,9 +100,10 @@ func sanitizeClaudeMessagesForClaudeUpstreamWithDebugDoc(ctx context.Context, do
 	// The internal commentary marker must never reach any upstream, so its
 	// restore runs unconditionally, independent of the provider signature
 	// sanitization gate below (which non-Claude model names skip entirely).
-	changed := sigcompat.RestoreCodexCommentaryMarkersDoc(doc) > 0
 	preserveEmpty := len(preserveEmptyThinkingBlocks) > 0 && preserveEmptyThinkingBlocks[0]
-	if shouldSanitizeClaudeMessagesForUpstream(baseModel) || preserveEmpty {
+	settled := tprSignaturesSettled(doc, baseModel, preserveEmpty) // TPR: one walk tells that both steps have nothing to do
+	changed := !settled && tprMayHoldCommentary(doc) && sigcompat.RestoreCodexCommentaryMarkersDoc(doc) > 0
+	if !settled && (shouldSanitizeClaudeMessagesForUpstream(baseModel) || preserveEmpty) {
 		report, sanitized := sanitizeClaudeMessagesForClaudeUpstreamDoc(doc, baseModel, preserveEmpty)
 		if sanitized {
 			changed = true
@@ -125,7 +127,7 @@ func sanitizeClaudeMessagesForClaudeUpstreamDoc(doc *ojson.Doc, targetModel stri
 	if doc == nil {
 		return report, false
 	}
-	messages, hasDuplicateMessages := sigcompat.ExtractObjectFieldCheckingDuplicate(doc.Get("@this"), "messages")
+	messages, hasDuplicateMessages := tprMessagesCheckingDuplicate(doc) // TPR: no copy of the whole document
 	if !messages.IsArray() {
 		return report, false
 	}
@@ -227,7 +229,7 @@ func stripEmptyAnthropicTextBlocksDoc(doc *ojson.Doc, baseURL string) {
 	if !isAnthropicUpstreamBase(baseURL) {
 		return
 	}
-	messages := doc.Get("messages")
+	messages := reqbody.EmptyTextMessages(doc) // TPR: nothing when there is no empty text block
 	if !messages.IsArray() || !strings.Contains(messages.Raw, `""`) {
 		return
 	}

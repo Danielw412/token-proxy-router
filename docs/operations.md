@@ -29,6 +29,8 @@ tpr logs [-f] [-n 500]
 
 Every kind runs the same supervisor, `tpr service-run`. It starts the server as a child process, restarts it after a crash with growing delays, writes its output to `logs/service.log`, and handles the update handoff. `journalctl --user -u token-proxy-router` shows only the supervisor's start and stop, so use `tpr logs` for the server's own output.
 
+On Linux the service has a CPU weight of 1000, ten times that of your other services and sessions, so requests stay fast while builds or agents keep the CPU busy. It changes nothing on an idle machine. To choose another weight, run `systemctl --user edit token-proxy-router` and set `CPUWeight=` under `[Service]`. On Windows the server runs at above-normal priority.
+
 macOS builds run, but `tpr install` sets up no autostart there. Use `tpr start`.
 
 ## Updates

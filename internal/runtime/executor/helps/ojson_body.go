@@ -15,7 +15,7 @@ func NewOJSONDocBody(doc *ojson.Doc) io.ReadCloser {
 	if doc == nil || doc.Len() == 0 {
 		return http.NoBody
 	}
-	return &ojsonDocReadCloser{doc: doc}
+	return newTPRDocBody(doc) // TPR: no pipe between two goroutines
 }
 
 // SetOJSONDocRequestBody attaches doc to req with an exact ContentLength and a

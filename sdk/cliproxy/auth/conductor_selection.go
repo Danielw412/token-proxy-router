@@ -2804,6 +2804,16 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
 		m.mu.RUnlock()
 		return nil, nil, eligibility.noCandidateError(tried, skippedImageGenDisabled)
 	}
+	if !isAntigravityKeepalive { // TPR: the native router needs no copies, see tpr_selection.go
+		picked, done, next, errTPR := m.tprPick(ctx, pluginScheduler, provider, []string{provider}, model, opts, tried, candidates)
+		if errTPR != nil {
+			return nil, nil, errTPR
+		}
+		if done {
+			return picked, executor, nil
+		}
+		pluginScheduler = next
+	}
 	now := time.Now()
 	var (
 		available     []*Auth
@@ -3374,6 +3384,13 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
 	if len(candidates) == 0 && !canInspectUnavailableAffinity {
 		m.mu.RUnlock()
 		return nil, nil, "", eligibility.noCandidateError(tried, skippedImageGenDisabled)
+	}
+	if !isAntigravityKeepalive { // TPR: the native router needs no copies, see tpr_selection.go
+		picked, done, next, errTPR := m.tprPick(ctx, pluginScheduler, "mixed", providers, model, opts, tried, candidates)
+		if done {
+			return m.tprMixedResult(picked, errTPR)
+		}
+		pluginScheduler = next
 	}
 	now := time.Now()
 	var (

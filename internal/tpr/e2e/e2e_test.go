@@ -53,7 +53,7 @@ type account struct {
 
 // mock is the upstream. It knows accounts by the bearer token the proxy sends.
 type mock struct {
-	t      *testing.T
+	t      testing.TB
 	mu     sync.Mutex
 	byTok  map[string]*account
 	served []string // account file of each model request, in order
@@ -260,11 +260,14 @@ func (m *mock) claudeResponse(w http.ResponseWriter, a *account) {
 // rewriter sends every upstream call to the mock, whatever host the executor chose.
 type rewriter struct{ target *url.URL }
 
+// mockTransport keeps enough idle connections that parallel requests reuse them.
+var mockTransport = &http.Transport{MaxIdleConnsPerHost: 64}
+
 func (r rewriter) RoundTrip(req *http.Request) (*http.Response, error) {
 	clone := req.Clone(req.Context())
 	clone.URL.Scheme, clone.URL.Host = r.target.Scheme, r.target.Host
 	clone.Host = r.target.Host
-	return http.DefaultTransport.RoundTrip(clone)
+	return mockTransport.RoundTrip(clone)
 }
 
 type rewriteProvider struct{ rt http.RoundTripper }
@@ -272,7 +275,7 @@ type rewriteProvider struct{ rt http.RoundTripper }
 func (p rewriteProvider) RoundTripperFor(*coreauth.Auth) http.RoundTripper { return p.rt }
 
 type server struct {
-	t         *testing.T
+	t         testing.TB
 	base      string
 	mock      *mock
 	router    *router.Router
@@ -288,7 +291,7 @@ type server struct {
 	configDir string
 }
 
-func freePort(t *testing.T) int {
+func freePort(t testing.TB) int {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -298,7 +301,7 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-func writeAuth(t *testing.T, dir string, a *account, provider, plan string) {
+func writeAuth(t testing.TB, dir string, a *account, provider, plan string) {
 	t.Helper()
 	body := map[string]any{"type": provider, "email": a.email, "access_token": a.token,
 		"expired": time.Now().Add(240 * time.Hour).UTC().Format(time.RFC3339)}
@@ -312,7 +315,14 @@ func writeAuth(t *testing.T, dir string, a *account, provider, plan string) {
 }
 
 // boot starts everything and waits until both pools know their accounts.
-func boot(t *testing.T) *server {
+func boot(t testing.TB) *server { return bootOn(t, "", false) }
+
+// bootTick is how often a booted server's pools do their maintenance.
+var bootTick = 150 * time.Millisecond
+
+// bootOn is boot with the mock upstream already running at upstreamURL, or in this
+// process when that is empty. keepFailed keeps accounts in rotation after a failure.
+func bootOn(t testing.TB, upstreamURL string, keepFailed bool) *server {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("boots a real server; run without -short")
@@ -345,20 +355,23 @@ func boot(t *testing.T) *server {
 		s.mock.byTok[a.token] = a
 		writeAuth(t, s.authDir, a, "claude", "")
 	}
-	upstream := httptest.NewServer(s.mock)
-	t.Cleanup(upstream.Close)
-	s.mockURL = upstream.URL
+	if upstreamURL == "" {
+		upstream := httptest.NewServer(s.mock)
+		t.Cleanup(upstream.Close)
+		upstreamURL = upstream.URL
+	}
+	s.mockURL = upstreamURL
 
 	oldDelay, oldTick, oldSettle, oldCodex, oldUsage, oldProfile := router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait, router.CodexUsageURL, router.ClaudeUsageURL, router.ClaudeProfileURL
-	router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait = 50*time.Millisecond, 150*time.Millisecond, 10*time.Millisecond
-	router.CodexUsageURL = upstream.URL + "/backend-api/wham/usage"
-	router.ClaudeUsageURL = upstream.URL + "/api/oauth/usage"
-	router.ClaudeProfileURL = upstream.URL + "/api/oauth/profile"
+	router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait = 50*time.Millisecond, bootTick, 10*time.Millisecond
+	router.CodexUsageURL = upstreamURL + "/backend-api/wham/usage"
+	router.ClaudeUsageURL = upstreamURL + "/api/oauth/usage"
+	router.ClaudeProfileURL = upstreamURL + "/api/oauth/profile"
 	oldCredits, oldConsume, oldGrants, oldOrgs := router.CodexResetCreditsURL, router.CodexResetConsumeURL, router.ClaudeResetStatusURL, router.ClaudeOrganizationsURL
-	router.CodexResetCreditsURL = upstream.URL + "/backend-api/wham/rate-limit-reset-credits"
-	router.CodexResetConsumeURL = upstream.URL + "/backend-api/wham/rate-limit-reset-credits/consume"
-	router.ClaudeResetStatusURL = upstream.URL + "/api/oauth/usage?cedar_ember=1&skip_spend=1"
-	router.ClaudeOrganizationsURL = upstream.URL + "/api/organizations"
+	router.CodexResetCreditsURL = upstreamURL + "/backend-api/wham/rate-limit-reset-credits"
+	router.CodexResetConsumeURL = upstreamURL + "/backend-api/wham/rate-limit-reset-credits/consume"
+	router.ClaudeResetStatusURL = upstreamURL + "/api/oauth/usage?cedar_ember=1&skip_spend=1"
+	router.ClaudeOrganizationsURL = upstreamURL + "/api/organizations"
 	t.Cleanup(func() {
 		router.CodexResetCreditsURL, router.CodexResetConsumeURL, router.ClaudeResetStatusURL, router.ClaudeOrganizationsURL = oldCredits, oldConsume, oldGrants, oldOrgs
 		router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait = oldDelay, oldTick, oldSettle
@@ -383,9 +396,11 @@ oauth:
   auth-dir: %q
 routing:
   strategy: "fill-first"
+  cooldown:
+    disable-cooling: %t
 upstream:
   request-retry: 0
-`, port, mgmtKey, clientKey, s.authDir)
+`, port, mgmtKey, clientKey, s.authDir, keepFailed)
 	cfgPath := filepath.Join(root, "config.yaml")
 	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
@@ -400,7 +415,7 @@ upstream:
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, _ := url.Parse(upstream.URL)
+	target, _ := url.Parse(upstreamURL)
 	mgr, cfgFn := service.TPRAttachment()
 	mgr.SetRoundTripperProvider(rewriteProvider{rt: rewriter{target: target}})
 	stop := tprbackend.Start(mgr, cfgFn)

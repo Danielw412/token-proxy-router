@@ -11,6 +11,7 @@ import (
 
 	"github.com/MoeForge/moego/ojson"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/kvstore"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -351,7 +352,7 @@ func (s *ClaudeAdvisorOwnerStore) StripForeignAdvisorBlocksDoc(ctx context.Conte
 		scope: scope,
 		owner: owner,
 	}
-	messages := doc.Get("messages")
+	messages := reqbody.AdvisorMessages(doc) // TPR: nothing when no block carries advisor state
 	if !messages.IsArray() || !claudeMessagesContainAdvisorState(messages) {
 		return state, 0
 	}

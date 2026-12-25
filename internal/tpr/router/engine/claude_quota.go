@@ -2,7 +2,6 @@ package engine
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -19,36 +18,37 @@ const (
 	claudeLongMinutes  = 7 * 24 * 60
 )
 
+const (
+	hClaudeStatus = iota
+	hClaudeUsed
+	hClaudeReset
+	claudeWindowHeaders
+)
+
+var claudeQuotaHeaders = newHeaderNames(trimLower, []string{
+	hClaudeStatus:                       "anthropic-ratelimit-unified-5h-status",
+	hClaudeUsed:                         "anthropic-ratelimit-unified-5h-utilization",
+	hClaudeReset:                        "anthropic-ratelimit-unified-5h-reset",
+	claudeWindowHeaders + hClaudeStatus: "anthropic-ratelimit-unified-7d-status",
+	claudeWindowHeaders + hClaudeUsed:   "anthropic-ratelimit-unified-7d-utilization",
+	claudeWindowHeaders + hClaudeReset:  "anthropic-ratelimit-unified-7d-reset",
+})
+
 // ParseClaudeQuotaHeaders extracts the 5-hour and 7-day windows from Anthropic
 // response headers. Header names are matched case-insensitively.
 func ParseClaudeQuotaHeaders(headers map[string][]string, observedAt time.Time) (Quota, bool) {
-	if len(headers) == 0 {
-		return Quota{}, false
-	}
-	const prefix = "anthropic-ratelimit-unified-"
-	lower := make(map[string]string, 16)
-	for k, v := range headers {
-		if len(v) == 0 {
-			continue
-		}
-		lk := strings.ToLower(strings.TrimSpace(k))
-		if strings.HasPrefix(lk, prefix) {
-			lower[strings.TrimPrefix(lk, prefix)] = strings.TrimSpace(v[len(v)-1])
-		}
-	}
-	if len(lower) == 0 {
-		return Quota{}, false
-	}
+	var h [2 * claudeWindowHeaders]foundHeader
+	readQuotaHeaders(claudeQuotaHeaders, headers, h[:])
 	q := Quota{ObservedAt: observedAt, Source: "response"}
-	read := func(name string, minutes int) *Window {
-		status := strings.ToLower(lower[name+"-status"])
-		used, okUsed := parseFloat(lower[name+"-utilization"])
-		if !okUsed && status != "rejected" {
+	read := func(wh []foundHeader, minutes int) *Window {
+		rejected := trimLower(wh[hClaudeStatus].value) == "rejected"
+		used, okUsed := parseFloat(wh[hClaudeUsed].value)
+		if !okUsed && !rejected {
 			return nil
 		}
 		w := &Window{UsedPercent: clampPct(used * 100), WindowMinutes: minutes, ObservedAt: observedAt}
-		w.ResetAt = claudeResetHeader(lower[name+"-reset"])
-		if status == "rejected" {
+		w.ResetAt = claudeResetHeader(wh[hClaudeReset].value)
+		if rejected {
 			// A rejection is the proof that the window is spent, whatever the
 			// rounded utilization says.
 			w.UsedPercent = 100
@@ -56,9 +56,9 @@ func ParseClaudeQuotaHeaders(headers map[string][]string, observedAt time.Time) 
 		}
 		return w
 	}
-	q.Short = read("5h", claudeShortMinutes)
-	q.Long = read("7d", claudeLongMinutes)
-	if !q.Known() && !q.LimitReached {
+	q.Short = read(h[:claudeWindowHeaders], claudeShortMinutes)
+	q.Long = read(h[claudeWindowHeaders:], claudeLongMinutes)
+	if !q.Known() {
 		return Quota{}, false
 	}
 	return q, true
@@ -70,7 +70,7 @@ func claudeResetHeader(raw string) time.Time {
 		return time.Time{}
 	}
 	if v, ok := parseFloat(raw); ok && v > 1e9 {
-		return resetTime(strconv.FormatFloat(v, 'f', -1, 64), "", time.Time{})
+		return unixTime(v)
 	}
 	if t, err := time.Parse(time.RFC3339, raw); err == nil {
 		return t

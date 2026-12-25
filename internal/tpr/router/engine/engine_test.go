@@ -232,17 +232,17 @@ func TestBalancedPrefersExpiring5hWindowWhenWeeklyResetsAreClose(t *testing.T) {
 	}
 
 	now := e.now()
-	ranked := func() []string { e.mu.Lock(); defer e.mu.Unlock(); return e.rank([]string{accB, accC}, now, "") }
+	best := func() string { e.mu.Lock(); defer e.mu.Unlock(); return e.best(now, e.st.Accounts[accA]).ID }
 	// More than a day apart, the weekly reset still decides.
 	quota(e, accC, 14, 54, 2*time.Hour+44*time.Minute, 6*24*time.Hour+time.Hour)
-	if r := ranked(); r[0] != accB {
+	if r := best(); r != accB {
 		t.Fatalf("weekly reset a day sooner should win: %v", r)
 	}
 	// A running window beats one that has not started, even if the idle
 	// account's weekly quota resets slightly sooner.
 	quota(e, accB, 0, 58, 5*time.Hour, 5*24*time.Hour)
 	quota(e, accC, 14, 54, 4*time.Hour, 5*24*time.Hour+3*time.Hour)
-	if r := ranked(); r[0] != accC {
+	if r := best(); r != accC {
 		t.Fatalf("running window should be used before starting an idle one: %v", r)
 	}
 }
@@ -258,7 +258,7 @@ func TestRankByOrdersTheCriteria(t *testing.T) {
 		defer e.mu.Unlock()
 		s, _ := Settings{RankBy: rank}.Normalize(nil)
 		e.settings.RankBy = s.RankBy
-		return e.rank([]string{accB, accC}, now, "")[0]
+		return e.best(now, e.st.Accounts[accA]).ID
 	}
 	if got := top(RankAccountOrder); got != accB {
 		t.Fatalf("account order first should pick B: %s", got)
@@ -401,12 +401,12 @@ func TestFreshQuotaEndsBlockEarly(t *testing.T) {
 	healthyAll(e)
 	e.ObserveUsage(UsageObservation{AuthID: accA, Provider: "codex", Failed: true, Status: 429,
 		Body: `{"error":{"type":"usage_limit_reached","resets_in_seconds":7200}}`})
-	if !e.isBlocked(accA, clk.now()) {
+	if !e.st.Accounts[accA].blocked(clk.now()) {
 		t.Fatal("A should be blocked")
 	}
 	clk.add(time.Minute)
 	e.ApplyPolledQuota(accA, Quota{Short: &Window{UsedPercent: 5, ObservedAt: clk.now()}, ObservedAt: clk.now(), Source: "poll"}, nil)
-	if e.isBlocked(accA, clk.now()) {
+	if e.st.Accounts[accA].blocked(clk.now()) {
 		t.Fatal("fresh healthy quota should lift the block")
 	}
 }
