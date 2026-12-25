@@ -41,6 +41,12 @@ provider pool (`codex`, `claude`). User-facing behaviour is in
 makes whatever upstream installed the scheduler behind it, so requests the router does
 not handle reach an upstream scheduler plugin exactly as before.
 
+For a plugin, the manager copies every candidate account, the headers and the metadata of
+each request. The router only reads them, so it implements `SchedulerBorrower`
+(`sdk/cliproxy/auth/tpr_selection.go`): the manager lends it the request, and copies only
+the account it chose. `PickBorrowed` must therefore never change or keep what it is given.
+A request the router does not decide goes on with every copy, as before.
+
 ## State
 
 Everything is under `data/router/`, not `config.yaml`: `<provider>.state.json` and

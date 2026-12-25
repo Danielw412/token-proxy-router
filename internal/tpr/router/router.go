@@ -32,8 +32,8 @@ const usagePluginName = "tpr-router"
 // goroutine, so it must return quickly, and it must not change the quota's windows.
 type Observer func(provider, id string, q engine.Quota)
 
-// Router implements coreauth.PluginScheduler, coreauth.SchedulerFront and
-// usage.Plugin.
+// Router implements coreauth.PluginScheduler, coreauth.SchedulerFront,
+// coreauth.SchedulerBorrower and usage.Plugin.
 type Router struct {
 	pools map[string]*Pool
 	next  atomic.Pointer[coreauth.PluginScheduler]
@@ -160,18 +160,31 @@ func (r *Router) SchedulerWantsAcrossPriorities() bool { return true }
 // passes it on. Whatever happens in here must never fail the request: a panic or
 // bad data returns not-handled, and upstream selection decides.
 func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickRequest) (resp pluginapi.SchedulerPickResponse, handled bool, err error) {
+	resp, handled, next := r.PickBorrowed(ctx, req)
+	if handled || next == nil {
+		return resp, handled, nil
+	}
+	return next.PickAuth(ctx, req)
+}
+
+// Borrows implements coreauth.SchedulerBorrower.
+func (r *Router) Borrows(provider string) bool {
+	pool := r.pools[provider]
+	return pool != nil && !r.stopped.Load() && pool.Engine.Enabled()
+}
+
+// PickBorrowed implements coreauth.SchedulerBorrower: PickAuth without passing the
+// request on. It only reads the request.
+func (r *Router) PickBorrowed(ctx context.Context, req pluginapi.SchedulerPickRequest) (resp pluginapi.SchedulerPickResponse, handled bool, next coreauth.PluginScheduler) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			r.logPanic(rec)
-			resp, handled, err = pluginapi.SchedulerPickResponse{}, false, nil
+			resp, handled, next = pluginapi.SchedulerPickResponse{}, false, nil
 		}
 	}()
 	pool := r.poolFor(req)
-	if pool == nil {
-		return r.delegate(ctx, req)
-	}
-	if !pool.Engine.Enabled() {
-		return r.delegate(ctx, req)
+	if pool == nil || !pool.Engine.Enabled() {
+		return resp, false, behind{r}
 	}
 	cands := make([]engine.Candidate, 0, 16)
 	for i := range req.Candidates {
@@ -193,7 +206,7 @@ func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickReques
 	}
 	res := pool.Engine.Pick(pick)
 	if !res.Handled {
-		return r.delegate(ctx, req)
+		return resp, false, behind{r}
 	}
 	return pluginapi.SchedulerPickResponse{
 		AuthID:       res.AuthID,
@@ -202,6 +215,19 @@ func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickReques
 		RejectCode:   res.RejectCode,
 		RejectReason: res.RejectReason,
 	}, true, nil
+}
+
+// behind is whatever sits behind the router, for the requests it does not decide.
+type behind struct{ r *Router }
+
+func (b behind) PickAuth(ctx context.Context, req pluginapi.SchedulerPickRequest) (resp pluginapi.SchedulerPickResponse, handled bool, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			b.r.logPanic(rec)
+			resp, handled, err = pluginapi.SchedulerPickResponse{}, false, nil
+		}
+	}()
+	return b.r.delegate(ctx, req)
 }
 
 // poolFor returns the pool that should decide this request. A route is a pool's
