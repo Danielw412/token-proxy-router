@@ -36,6 +36,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 		return e.executeOpenAIImageStream(ctx, auth, req, opts)
 	}
 	baseModel := thinking.ParseSuffix(req.Model).ModelName
+	detached := e.tprDetachInput(ctx, e.Identifier(), auth, baseModel, &req, &opts) // TPR: the steps below run without the plain input items
 	isCompat, errExpand := e.expandCodexResponsesCompaction(ctx, auth, &req, &opts, baseModel)
 	if errExpand != nil {
 		return nil, compactionExpandError(errExpand)
@@ -138,6 +139,10 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 		inputItems = nil
 	}
 	replayScope.persistent = persistent
+	inputItems, attached := detached.attach(doc, inputItems) // TPR: put the input back
+	if !attached {
+		return e.ExecuteStream(tprKeepInput(ctx), auth, detached.req, detached.opts)
+	}
 	inputItems, _ = sanitizeOpenAIResponsesReasoningEncryptedContentWithCompatModelAndBaseURLItemsDocWithItems(ctx, "codex executor", doc, inputItems, isCompat, targetModel, baseURL)
 
 	isCompactionSummary := codexCompactionSummaryFromContext(ctx)
@@ -154,6 +159,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 	if sessionInstructions.Managed() || persistent != nil {
 		inputItems = nil
 	}
+	inputItems = detached.relevant(inputItems) // TPR: the rest reads only these
 	url := strings.TrimSuffix(baseURL, "/") + "/responses"
 	httpReq, err := e.prepareCodexHTTPRequestDocWithInputItems(requestCtx, from, url, req, doc, inputItems, auth, opts.Headers)
 	if err != nil {
@@ -200,7 +206,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 		AuthValue: authValue,
 	}
 	if !sessionInstructions.Managed() && doc != nil && doc.Len() > 0 {
-		logReq.BodyWriter = doc
+		logReq.BodyWriter = detached.logBody(doc) // TPR: the log keeps no copy of the input
 		logReq.BodyLen = doc.Len()
 	}
 	helps.RecordAPIRequest(ctx, e.cfg, logReq)
