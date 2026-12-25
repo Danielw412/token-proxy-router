@@ -14,6 +14,13 @@
   update, unless you set a weight yourself. On Windows the server runs at above-normal priority.
 - Saving the routing state takes half as long and no longer holds up requests.
 
+## v1.0.18
+
+### Changed
+
+- Synced upstream panel v1.29.9. Its only change updates a sponsor provider that TPR does not
+  ship, so the panel is unchanged.
+
 ## v1.0.17
 
 ### Added
