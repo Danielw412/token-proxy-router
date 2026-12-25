@@ -211,6 +211,9 @@ func (c *deferredRequestBodyCapture) Read(payload []byte) (int, error) {
 
 	if c.file == nil && c.source == nil {
 		if c.bytesCaptured+writeLength <= maxErrorOnlyCapturedRequestBodyBytes || c.factory == nil {
+			if c.bytesCaptured == 0 && c.contentLength > 0 && c.contentLength <= maxErrorOnlyCapturedRequestBodyBytes {
+				c.memBuf.Grow(int(c.contentLength)) // TPR: growing by doubling allocates the body three times over
+			}
 			_, _ = c.memBuf.Write(chunk)
 			c.bytesCaptured += writeLength
 			return n, errRead
