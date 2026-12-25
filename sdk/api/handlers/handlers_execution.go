@@ -11,6 +11,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	coreexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	coreusage "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
@@ -90,9 +91,10 @@ func (h *BaseAPIHandler) executeWithAuthManagerFormats(ctx context.Context, entr
 	reqMeta[coreexecutor.RequestedModelMetadataKey] = originalRequestedModel
 	addAuthSelectionModelMetadata(reqMeta, execOptions.AuthSelectionModel)
 	addModelExecutionSourceMetadata(reqMeta, execOptions.InternalSource)
-	setReasoningEffortMetadata(reqMeta, entryProtocol, normalizedModel, rawJSON)
-	setServiceTierMetadata(reqMeta, rawJSON)
-	setGenerateMetadata(reqMeta, rawJSON)
+	settings := reqbody.Settings(rawJSON) // TPR: the body without the conversation, walked once
+	setReasoningEffortMetadata(reqMeta, entryProtocol, normalizedModel, settings)
+	setServiceTierMetadata(reqMeta, settings)
+	setGenerateMetadata(reqMeta, settings)
 	payload := rawJSON
 	if len(payload) == 0 {
 		payload = nil
@@ -188,9 +190,10 @@ func (h *BaseAPIHandler) executeCountWithAuthManager(ctx context.Context, handle
 	reqMeta[coreexecutor.RequestedModelMetadataKey] = originalRequestedModel
 	addAuthSelectionModelMetadata(reqMeta, execOptions.AuthSelectionModel)
 	addModelExecutionSourceMetadata(reqMeta, execOptions.InternalSource)
-	setReasoningEffortMetadata(reqMeta, handlerType, normalizedModel, rawJSON)
-	setServiceTierMetadata(reqMeta, rawJSON)
-	setGenerateMetadata(reqMeta, rawJSON)
+	settings := reqbody.Settings(rawJSON) // TPR: the body without the conversation, walked once
+	setReasoningEffortMetadata(reqMeta, handlerType, normalizedModel, settings)
+	setServiceTierMetadata(reqMeta, settings)
+	setGenerateMetadata(reqMeta, settings)
 	payload := rawJSON
 	if len(payload) == 0 {
 		payload = nil
@@ -382,9 +385,10 @@ func (h *BaseAPIHandler) preparePluginExecutorRequest(ctx context.Context, entry
 	reqMeta[coreexecutor.RequestedModelMetadataKey] = originalRequestedModel
 	addAuthSelectionModelMetadata(reqMeta, execOptions.AuthSelectionModel)
 	addModelExecutionSourceMetadata(reqMeta, execOptions.InternalSource)
-	setReasoningEffortMetadata(reqMeta, entryProtocol, originalRequestedModel, rawJSON)
-	setServiceTierMetadata(reqMeta, rawJSON)
-	setGenerateMetadata(reqMeta, rawJSON)
+	settings := reqbody.Settings(rawJSON) // TPR: the body without the conversation, walked once
+	setReasoningEffortMetadata(reqMeta, entryProtocol, originalRequestedModel, settings)
+	setServiceTierMetadata(reqMeta, settings)
+	setGenerateMetadata(reqMeta, settings)
 	payload := rawJSON
 	if len(payload) == 0 {
 		payload = nil

@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	coreexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	coreusage "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
@@ -120,9 +121,10 @@ func (h *BaseAPIHandler) ResolveExecutionPoolTarget(ctx context.Context, handler
 	delete(reqMeta, coreexecutor.FinalizedResponseFormatCallbackMetadataKey)
 	reqMeta[coreexecutor.RequestedModelMetadataKey] = originalRequestedModel
 	addModelExecutionSourceMetadata(reqMeta, false)
-	setReasoningEffortMetadata(reqMeta, handlerType, normalizedModel, rawJSON)
-	setServiceTierMetadata(reqMeta, rawJSON)
-	setGenerateMetadata(reqMeta, rawJSON)
+	settings := reqbody.Settings(rawJSON) // TPR: the body without the conversation, walked once
+	setReasoningEffortMetadata(reqMeta, handlerType, normalizedModel, settings)
+	setServiceTierMetadata(reqMeta, settings)
+	setGenerateMetadata(reqMeta, settings)
 	originalRequest := rawJSON
 	if ctxOriginal := originalRequestFromContext(ctx); len(ctxOriginal) > 0 {
 		originalRequest = ctxOriginal
@@ -549,9 +551,10 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 	reqMeta[coreexecutor.RequestedModelMetadataKey] = originalRequestedModel
 	addAuthSelectionModelMetadata(reqMeta, execOptions.AuthSelectionModel)
 	addModelExecutionSourceMetadata(reqMeta, execOptions.InternalSource)
-	setReasoningEffortMetadata(reqMeta, entryProtocol, normalizedModel, rawJSON)
-	setServiceTierMetadata(reqMeta, rawJSON)
-	setGenerateMetadata(reqMeta, rawJSON)
+	settings := reqbody.Settings(rawJSON) // TPR: the body without the conversation, walked once
+	setReasoningEffortMetadata(reqMeta, entryProtocol, normalizedModel, settings)
+	setServiceTierMetadata(reqMeta, settings)
+	setGenerateMetadata(reqMeta, settings)
 	payload := rawJSON
 	if len(payload) == 0 {
 		payload = nil
