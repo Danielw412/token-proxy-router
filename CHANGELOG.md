@@ -4,9 +4,12 @@
 
 ### Changed
 
-- Requests need far less of the machine. In benchmarks of whole requests, a long Codex or Claude
-  Code turn takes about a third of the CPU time it took, a short one about a quarter, and choosing
-  an account a fifth. What is sent to the providers and returned to clients is unchanged.
+- Requests need far less of the machine. In benchmarks of whole requests, Codex turns take less
+  than a fifth of the CPU time they took and Claude Code turns about a quarter, with half the
+  memory allocated. The first byte of a long turn arrives four times sooner, and five to six times
+  sooner on an overloaded machine. While a reply trickles in token by token the saving is smaller,
+  about 40%. What is sent to the providers and returned to clients is unchanged.
+- Choosing an account takes a fifth of the time it took.
 - Streamed text reaches the client in one step instead of passing through four stages, which
   matters most when the machine is busy.
 - The Linux service has a CPU weight of 1000, ten times that of other user services, so requests
