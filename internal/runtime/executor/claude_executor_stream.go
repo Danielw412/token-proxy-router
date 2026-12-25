@@ -14,6 +14,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
+	tprstream "github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/stream"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
@@ -439,7 +440,12 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
 		})
 		// If the response target is Claude, directly forward complete SSE events without translation.
 		if responseFormat == to {
-			scanner := bufio.NewScanner(streamBody)
+			lane := tprstream.FromContext(ctx)                                 // TPR: plain deltas go straight to the client
+			direct := tprstream.NewReader(ctx, streamBody, tprstream.Messages) // TPR
+			if !replayScope.valid() && e.upstreamModelNormalizer == nil {      // TPR
+				direct.Start(nil, func(line []byte) { helps.AppendAPIResponseChunk(ctx, e.cfg, line) })
+			}
+			scanner := bufio.NewScanner(direct)
 			scanner.Buffer(nil, 52_428_800) // 50MB
 			var event bytes.Buffer
 			var upstreamMessageID string
@@ -454,7 +460,7 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
 				cloned := bytes.Clone(event.Bytes())
 				event.Reset()
 				select {
-				case out <- cliproxyexecutor.StreamChunk{Payload: cloned}:
+				case out <- cliproxyexecutor.StreamChunk{Payload: cloned, Mark: lane.Mark(cloned)}: // TPR: Mark
 					return true
 				case <-ctx.Done():
 					return false

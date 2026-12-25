@@ -405,6 +405,8 @@ type StreamChunk struct {
 	PairedTerminalError bool
 	// Err reports any terminal error encountered while producing chunks.
 	Err error
+	// Mark numbers the chunk for internal/tpr/stream.
+	Mark uint64 // TPR: direct delivery of plain deltas
 }
 
 // StreamResult wraps the streaming response, providing both the chunk channel

@@ -282,6 +282,9 @@ func (w *ResponseWriterWrapper) ensureHeadersCaptured() {
 // captureCurrentHeaders reads all headers from the underlying ResponseWriter and stores them
 // in the wrapper's headers map. It creates copies of the header values to prevent race conditions.
 func (w *ResponseWriterWrapper) captureCurrentHeaders() {
+	if tprSameHeaders(w.headers, w.ResponseWriter.Header()) { // TPR: a streamed reply gets here once per event
+		return
+	}
 	// Initialize headers map if needed
 	if w.headers == nil {
 		w.headers = make(map[string][]string)

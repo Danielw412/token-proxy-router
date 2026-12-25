@@ -32,6 +32,12 @@ import (
 
 const benchHelperEnv = "TPR_E2E_BENCH_HELPER"
 
+// benchWrapEnv holds a command to start the child with, for example to keep it out of
+// the way of a load that is meant to slow down only the server:
+//
+//	TPR_E2E_BENCH_WRAP="systemd-run --user --scope -q -p CPUWeight=10000"
+const benchWrapEnv = "TPR_E2E_BENCH_WRAP"
+
 // benchLoad is one run the parent asks the child for.
 type benchLoad struct {
 	Base        string
@@ -236,7 +242,8 @@ type benchChild struct {
 
 func startBenchChild(b *testing.B) *benchChild {
 	b.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestBenchHelper$", "-test.timeout=0")
+	args := append(strings.Fields(os.Getenv(benchWrapEnv)), os.Args[0], "-test.run=^TestBenchHelper$", "-test.timeout=0")
+	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = append(os.Environ(), benchHelperEnv+"=1", "GOMAXPROCS="+strconv.Itoa(runtime.NumCPU()))
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()

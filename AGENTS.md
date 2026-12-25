@@ -77,9 +77,10 @@ suite to CI. `go test ./...` is expensive and mostly tests code TPR does not cha
 | `internal/tpr/setup`, `service`, `update` | First run, autostart and supervisor, self-update and rollback. |
 | `internal/tpr/tailscale`, `backup`, `connect`, `migrate` | Tailnet exposure and identity sign-in, encrypted backups, client configuration, import from CLIProxyAPI. |
 | `internal/tpr/webui` | Embedded panel. `dist/` is built, not committed. |
+| `internal/tpr/stream` | Writes streamed token deltas straight from the executor to the client. |
 | `internal/tpr/home` | Paths in the single data folder. Use it rather than building paths. |
 | `internal/tpr/catalog` | Models TPR adds to upstream's model catalogs until upstream lists them. |
-| `internal/tpr/e2e` | End-to-end tests. |
+| `internal/tpr/e2e` | End-to-end tests, benchmarks of a whole request (`bench_test.go`), and a recorder that compares the traffic of two builds (`wire_test.go`). |
 | `panel/` | The web panel, a `git subtree` of upstream's panel that TPR changes freely. |
 | `scripts/` | `install.sh`, `install.ps1`, `sync-upstream.sh`. |
 | `cmd/server`, `internal/*`, `sdk/*` | Upstream server. Hooks only. |

@@ -622,6 +622,7 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 		Model:     normalizedModel,
 		Options:   cloneExecutionPoolOptions(opts),
 	})
+	ctx, lane := h.tprStreamLane(ctx, responseProtocol) // TPR: plain deltas go straight to the client
 	streamResult, err := h.AuthManager.ExecuteStream(ctx, providers, req, opts)
 	if err != nil {
 		err = enrichAuthSelectionError(err, providers, normalizedModel)
@@ -650,6 +651,7 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 	interceptorHost := h.interceptorHost()
 	skipInterceptorPluginID := execOptions.SkipInterceptorPluginID
 	streamInterceptorsActive := streamInterceptorsEnabled(interceptorHost, skipInterceptorPluginID)
+	lane.OffIf(streamInterceptorsActive) // TPR: interceptors see every chunk
 	isolatesRequestBodies := hostIsolatesInterceptorRequestBodies(interceptorHost)
 	// Resolve bootstrap retries and header initialization before returning so the
 	// returned header snapshot is never modified by the stream goroutine.
@@ -933,8 +935,11 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 	}
 	dataChan := make(chan []byte)
 	errChan := make(chan *interfaces.ErrorMessage, 1)
+	tprPublishStreamLane(ctx, lane, dataChan) // TPR: see tprStreamLane
 
 	go func() {
+		defer lane.Off()    // TPR: nothing follows on the normal path
+		var laneMark uint64 // TPR: the last chunk's number
 		completionOutcome := pluginapi.RequestCompletionSucceeded
 		completionStatus := http.StatusOK
 		var completionErr error
@@ -967,6 +972,7 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 		}
 
 		sendData := func(chunk []byte, pairedTerminalError bool) bool {
+			lane.Passing(chunk) // TPR: see tprStreamLane
 			coreexecutor.RecordDuplexWebsocketDataChunk(ctx, pairedTerminalError)
 			if ctx == nil {
 				dataChan <- chunk
@@ -1007,7 +1013,9 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 			}
 		}
 		for {
+			lane.Handled(laneMark, responseSSEValidator.tprHolding()) // TPR: see tprStreamLane
 			chunk, ok, canceled := nextStreamChunk(ctx, nil, &streamClosedBeforeRead, chunks)
+			laneMark = chunk.Mark // TPR
 			if canceled {
 				completionOutcome = pluginapi.RequestCompletionCanceled
 				completionStatus = 0

@@ -13,6 +13,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
+	tprstream "github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/stream"
 	translatorcommon "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/common"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
@@ -265,7 +266,8 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 	budgetExhausted := false
 	exhaustedReason := ""
 
-	scanner := helps.NewCodexSSEScanner(ctx, httpResp.Body, 52_428_800) // 50MB
+	direct := tprstream.NewReader(ctx, httpResp.Body, tprstream.Responses) // TPR: plain deltas go straight to the client
+	scanner := helps.NewCodexSSEScanner(ctx, direct, 52_428_800)           // 50MB
 	scanner.SetOnLine(func(rawLine []byte) {
 		helps.AppendAPIResponseChunk(ctx, e.cfg, rawLine)
 	})
@@ -549,6 +551,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 	}
 	// Retaining the response also retains Request.Body and Request.GetBody.
 	responseBody := httpResp.Body
+	lane := tprstream.FromContext(ctx) // TPR
 	go func() {
 		defer close(out)
 		defer func() {
@@ -556,6 +559,9 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 				log.Errorf("codex executor: close response body error: %v", errClose)
 			}
 		}()
+		if modelOnly != nil && param == nil && !isGrokClient && !optimizeMultiAgentV2 { // TPR: events pass through untranslated
+			direct.Start(func() bool { return sawOutputDelta }, func(line []byte) { helps.AppendAPIResponseChunk(ctx, e.cfg, line) })
+		}
 		for scanner.Scan() {
 			line := scanner.Bytes()
 			var translatedLine []byte
@@ -629,7 +635,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 			chunks := translate(translatedLine)
 			for i := range chunks {
 				select {
-				case out <- cliproxyexecutor.StreamChunk{Payload: chunks[i], Incomplete: isIncompleteEvent}:
+				case out <- cliproxyexecutor.StreamChunk{Payload: chunks[i], Incomplete: isIncompleteEvent, Mark: lane.Mark(chunks[i])}: // TPR: Mark
 					if len(chunks[i]) > 0 {
 						emittedCount++
 					}

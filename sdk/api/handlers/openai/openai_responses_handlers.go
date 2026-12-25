@@ -1586,6 +1586,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 		WriteChunk: func(chunk []byte) {
 			framer.WriteChunk(c.Writer, chunk)
 		},
+		WriteDeltas: func(frames []byte, count int, last string) { framer.tprWriteDeltas(c.Writer, frames, count, last) }, // TPR: skips parsing them again
 		ChunkDone: func() bool {
 			return framer.canComplete != nil && framer.canComplete() && framer.terminalEvent == "response.completed" && framer.writeErr == nil
 		},

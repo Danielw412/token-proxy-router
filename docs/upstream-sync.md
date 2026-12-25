@@ -95,6 +95,36 @@ After a merge, check that `publishCatalogBytes` and `loadCodexClientModelsFromBy
 the only places that store a catalog. `TestRefreshedUpstreamCatalogKeepsBundledModels` fails if the refresh path stops
 calling the hook.
 
+## Speed
+
+These hooks make requests cheaper without changing what is sent or returned. After a merge that
+touches one of these files, check that with `TestWireDump` (`internal/tpr/e2e/wire_test.go` says how)
+and compare `go test ./internal/tpr/e2e/ -run '^$' -bench Proxy` before and after.
+
+If a conflict here is hard to resolve, drop the hook: upstream's code works without it. For the
+stream hooks, drop the one in the executor (`NewReader` and `Start`) and the rest does nothing.
+
+| Upstream file | Change |
+| --- | --- |
+| `sdk/cliproxy/executor/types.go` | `StreamChunk.Mark` numbers a chunk for `internal/tpr/stream`. |
+| `internal/runtime/executor/codex_executor_stream.go` | One import. `ExecuteStream` reads the reply through `tprstream.NewReader`, starts it before the stream loop when events pass through untranslated (`modelOnly`), and marks the chunks it sends. |
+| `internal/runtime/executor/claude_executor_stream.go` | The same, in the branch that forwards Claude's events to a Claude client. |
+| `sdk/cliproxy/auth/conductor_stream.go` | One import. `wrapStreamResultWithCancelAndAuthResolver` turns direct delivery off when it rewrites model names. |
+| `sdk/api/handlers/handlers_stream.go` | `executeStreamWithAuthManagerFormats` starts a lane, turns it off for stream interceptors, and tells it when a chunk is passed on and done with. |
+| `sdk/api/handlers/stream_forwarder.go` | A `WriteDeltas` option. `ForwardStream` attaches the lane, holds it while it writes and releases it while it waits. |
+| `sdk/api/handlers/tpr_stream_lane.go` | New file. Connects the two above to `internal/tpr/stream`. |
+| `sdk/api/handlers/claude/code_handlers.go`, `sdk/api/handlers/openai/openai_responses_handlers.go` | One `WriteDeltas` line each. |
+| `sdk/api/handlers/claude/tpr_deltas.go`, `sdk/api/handlers/openai/tpr_deltas.go`, and their tests | New files. Write plain deltas without parsing them again. |
+| `internal/api/middleware/response_writer.go` | `captureCurrentHeaders` returns early when nothing changed since the last capture. |
+| `internal/api/middleware/tpr_headers.go`, `tpr_headers_test.go` | New files with that check. |
+
+After a merge, check that these still hold:
+
+- Every stage between the executor and `ForwardStream` still only passes on
+  `content_block_delta` and the `response.*.delta` events listed in `internal/tpr/stream/frame.go`.
+  A new stage that reads or changes them must call `tprstream.FromContext(ctx).Off()`.
+- `StreamChunk` values still travel from the executor to the handler as they are, so `Mark` survives.
+
 ## Router, store, quota, alerts, health, key usage
 
 Every hook is marked `// TPR:`, and `internal/tpr/router/README.md` explains how it attaches.
