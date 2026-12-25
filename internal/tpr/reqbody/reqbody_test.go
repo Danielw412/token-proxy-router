@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/MoeForge/moego/ojson"
@@ -295,6 +296,21 @@ func TestAnswersMatchPlainWalks(t *testing.T) {
 	for _, body := range reqbodytest.Bodies() {
 		check(t, body)
 	}
+}
+
+// TestRequestsDoNotShareOutlines runs many requests at once, because outlines are
+// reused from one request to the next.
+func TestRequestsDoNotShareOutlines(t *testing.T) {
+	bodies := reqbodytest.Bodies()
+	var wg sync.WaitGroup
+	for worker := range 8 {
+		wg.Go(func() {
+			for i := worker; i < len(bodies); i += 3 {
+				check(t, bodies[i])
+			}
+		})
+	}
+	wg.Wait()
 }
 
 // TestOrdinaryBodiesUseTheOutline makes sure the comparisons above do not pass
