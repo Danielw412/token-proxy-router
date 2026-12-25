@@ -71,6 +71,9 @@ func InspectGPTReasoningSignature(rawSignature string) (*GPTReasoningSignatureIn
 		native = head
 		routerSuffix = tail
 	}
+	if info, err, ok := tprInspectGPTEnvelope(native, routerSuffix); ok { // TPR: checks it in one pass, without a copy
+		return info, err
+	}
 	if index, r, ok := firstInvalidGPTReasoningSignatureChar(native); ok {
 		return nil, fmt.Errorf("invalid GPT reasoning signature: contains non-base64url character U+%04X at byte %d", r, index)
 	}
