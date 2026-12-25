@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -396,6 +397,40 @@ func wireCases() []wireCase {
 		h := claudeHeaders(sessionID(50))
 		add(wireCase{name: fmt.Sprintf("claude warm %d", i), path: "/v1/messages?beta=true", headers: h, body: string(claudeBody(50, 60+10*i))})
 		add(wireCase{name: fmt.Sprintf("codex warm %d", i), path: "/v1/responses", headers: codexHeaders(sessionID(51)), body: string(codexBody(51, 40+10*i))})
+	}
+
+	// Long Codex histories with the items that a request step changes, removes or
+	// takes a decision from.
+	envelope := append([]byte{0x80}, bytes.Repeat([]byte{7}, 8+16+64+32)...)
+	signed := base64.RawURLEncoding.EncodeToString(envelope)
+	history := []string{
+		`{"type":"message","id":"msg_1","role":"user","content":[{"type":"input_text","text":"` + strings.Repeat(`say \"hi\" \u00e9\n`, 200) + `"}]}`,
+		`{"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":"s"}],"encrypted_content":"` + signed + `"}`,
+		`{"type":"function_call","id":"fc_1","name":"tool_1","arguments":"{\"path\":\"a\"}","call_id":"call_1"}`,
+		`{"type":"function_call_output","call_id":"call_1","output":"` + strings.Repeat("line\n", 400) + `"}`,
+		`{"type":"custom_tool_call","id":"ctc_1","name":"apply_patch","input":"*** Begin Patch","call_id":"call_2"}`,
+		`{"type":"custom_tool_call_output","call_id":"call_2","output":[{"type":"input_text","text":"ok"}]}`,
+	}
+	for _, special := range []struct{ name, item string }{
+		{"plain", `{"role":"user","content":"next"}`},
+		{"foreign ids", `{"type":"message","id":"item.1","role":"assistant","content":[{"type":"output_text","text":"x"}]}`},
+		{"unsigned reasoning", `{"type":"reasoning","id":"rs_2","summary":[],"content":[{"type":"reasoning_text","text":"t"}]}`},
+		{"web search", `{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"q"}}`},
+		{"effort update", `{"type":"configuration_update","reasoning":{"effort":"low"}}`},
+		{"additional tools", `{"type":"additional_tools","role":"developer","tools":[{"type":"image_generation","complexity":"high"},{"type":"function","name":"wait","parameters":{"type":"object","properties":{"timeout_ms":{"type":"number"}}}}]}`},
+		{"system message", `{"type":"message","role":"system","content":"be brief"}`},
+		{"audio", `{"type":"message","role":"user","content":[{"type":"input_audio","input_audio":{"data":"AAAA","format":"mp3"}}]}`},
+		{"compaction", `{"type":"compaction","encrypted_content":"abc"}`},
+		{"orphan output", `{"type":"function_call_output","output":"lost"}`},
+		{"breakpoint", `{"type":"message","role":"user","content":[{"type":"input_text","text":"x","prompt_cache_breakpoint":{"type":"a"}}]}`},
+	} {
+		items := append(append([]string{history[0], special.item}, history[1:]...), special.item, history[0])
+		body := `{"model":"` + modelC + `","instructions":"be good","input":[` + strings.Join(items, ",") + `],"tools":[{"type":"function","name":"tool_1","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}],"tool_choice":"auto","parallel_tool_calls":true,"reasoning":{"effort":"medium","summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"],"prompt_cache_key":"` + sessionID(60) + `"}`
+		h := codexHeaders(nextID())
+		add(wireCase{name: "codex history " + special.name, path: "/v1/responses", headers: h, body: body})
+		lite := codexHeaders(nextID())
+		lite["X-Openai-Internal-Codex-Responses-Lite"] = "true"
+		add(wireCase{name: "codex history lite " + special.name, path: "/v1/responses", headers: lite, body: strings.ReplaceAll(body, `},{"type"`, "} ,\n {\"type\"")})
 	}
 	return cases
 }
