@@ -11,6 +11,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/thinking"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
@@ -92,11 +93,12 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
 	ctx = helps.WithClaudeWebSearchResultRestore(ctx, webSearchSessionKey, webSearchTTL)
 
 	isCompat := helps.APIKeyModelIsCompat(req)
-	originalTranslated, body, err := helps.TranslateRequestPairReturningError(ctx, opts.Headers, e.cfg, from, to, baseModel, originalPayload, req.Payload, upstreamStream, isCompat)
+	originalTranslated, body, err := helps.TPRTranslateRequestPair(ctx, opts.Headers, e.cfg, from, to, baseModel, originalPayload, req.Payload, upstreamStream, isCompat) // TPR: one result for one payload
 	if err != nil {
 		return resp, err
 	}
 	doc := ojson.NewDoc(body)
+	defer reqbody.Track(doc, body)() // TPR: walks the body once for the steps below
 	helps.SetStringIfDifferentDoc(doc, "model", upstreamModel)
 	helps.NormalizeClaudeToolChoiceDoc(e.upstreamRequestLogProvider(), upstreamModel, doc)
 
@@ -299,16 +301,17 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
 	bodyForTranslation := bodyForUpstream
 	advisorState.FilterUnknownIDsFromFinalBody(bodyForUpstream)
 	if cchSigning {
-		bodyForUpstream, err = signAnthropicMessagesBody(bodyForUpstream)
+		bodyForUpstream, err = tprSignAnthropicMessagesBody(doc, bodyForUpstream) // TPR: the same signature with one validation and one copy less
 		if err != nil {
 			return resp, fmt.Errorf("sign Claude CCH: %w", err)
 		}
 	}
+	headerBody := reqbody.ForHeaders(doc, bodyForUpstream) // TPR: the body without the text of ordinary messages, for reading settings
 	// Read-only validation must observe the final configured model and messages.
-	if errMidSystem := validateClaudeMidSystemMessageModel(bodyForUpstream, confirmedClaudeCode, isAnthropicUpstreamBase(baseURL)); errMidSystem != nil {
+	if errMidSystem := validateClaudeMidSystemMessageModel(headerBody, confirmedClaudeCode, isAnthropicUpstreamBase(baseURL)); errMidSystem != nil {
 		return resp, errMidSystem
 	}
-	reporter.SetTranslatedReasoningEffort(bodyForUpstream, to.String())
+	reporter.SetTranslatedReasoningEffort(headerBody, to.String())
 	httpReq, err := http.NewRequestWithContext(withClaudeBodyCacheFinalized(ctx, true), http.MethodPost, url, bytes.NewReader(bodyForUpstream))
 	if err != nil {
 		return resp, err
@@ -319,7 +322,7 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
 		apiKey,
 		upstreamStream,
 		extraBetas,
-		bodyForUpstream,
+		headerBody,
 		e.cfg,
 		incomingHeaders,
 		confirmedClaudeCode && !cloaked,
@@ -329,17 +332,18 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
 	); errHeaders != nil {
 		return resp, errHeaders
 	}
-	threadBetas, errThread := e.prepareClaudeThreadBetas(ctx, httpReq, auth, bodyForUpstream, extraBetas, touchedPayloadPaths["betas"], incomingHeaders, wirePolicy.Uncloak, opts.Metadata, req.Metadata)
+	threadBetas, errThread := e.prepareClaudeThreadBetas(ctx, httpReq, auth, headerBody, extraBetas, touchedPayloadPaths["betas"], incomingHeaders, wirePolicy.Uncloak, opts.Metadata, req.Metadata)
 	if errThread != nil {
 		return resp, errThread
 	}
-	fastRequest := isAnthropicUpstreamBase(baseURL) && claudeRequestIsFast(httpReq, bodyForUpstream)
+	fastRequest := isAnthropicUpstreamBase(baseURL) && claudeRequestIsFast(httpReq, headerBody)
 	authID, authLabel, authType, authValue := claudeAuthLogIdentity(auth)
 	helps.RecordAPIRequest(ctx, e.cfg, helps.UpstreamRequestLog{
 		URL:       url,
 		Method:    http.MethodPost,
 		Headers:   httpReq.Header.Clone(),
 		Body:      bodyForUpstream,
+		TPRShared: true, // TPR: nothing changes the body any more
 		Provider:  e.upstreamRequestLogProvider(),
 		AuthID:    authID,
 		AuthLabel: authLabel,

@@ -22,6 +22,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/runtime/executor/helps"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 	log "github.com/sirupsen/logrus"
@@ -1167,7 +1168,7 @@ func isClaudeTitleHelperRequestDoc(doc *ojson.Doc) bool {
 	} else if matchesSystemTitleInstruction(system.String()) {
 		return true
 	}
-	messages := doc.Get("messages")
+	messages := reqbody.SystemMessages(doc) // TPR: only system messages matter below
 	if messages.IsArray() {
 		for _, msg := range messages.Array() {
 			if msg.Get("role").String() == "system" {
@@ -5129,6 +5130,9 @@ func forEachClaudeCacheControlPathDoc(doc *ojson.Doc, visit func(path string, ca
 	if doc == nil || doc.Len() == 0 {
 		return
 	}
+	if reqbody.EachCacheControl(doc, visit) { // TPR: answered from the outline of the request
+		return
+	}
 	var scanner claudeStreamDocScanner
 	scanner.scan(doc, true, false)
 	for _, entry := range scanner.toolCC {
@@ -5230,7 +5234,7 @@ func isExplicitPromptCacheModeDoc(doc *ojson.Doc, candidates ...[]byte) bool {
 			return true
 		}
 	}
-	return isExplicitPromptCacheMode(candidates...)
+	return isExplicitPromptCacheMode(reqbody.Distinct(candidates)...) // TPR: the candidates are often one body
 }
 
 type explicitPromptCacheModeContextKey struct{}
@@ -5284,7 +5288,7 @@ func shouldEnsureCacheControl(payload []byte, cloaked, confirmedClaudeCode bool,
 }
 
 func shouldEnsureCacheControlDoc(doc *ojson.Doc, cloaked, confirmedClaudeCode bool, candidates ...[]byte) bool {
-	if isExplicitPromptCacheModeDoc(doc, candidates...) {
+	if confirmedClaudeCode || isExplicitPromptCacheModeDoc(doc, candidates...) { // TPR: a confirmed client gets false either way
 		return false
 	}
 	return !confirmedClaudeCode && (cloaked || countCacheControlsDoc(doc) == 0)

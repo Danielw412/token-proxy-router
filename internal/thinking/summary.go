@@ -34,7 +34,7 @@ type SummaryConfig struct {
 func ExtractSummaryConfig(body []byte, format string) SummaryConfig {
 	normalized := strings.ToLower(strings.TrimSpace(format))
 	// Check the format first so unsupported targets skip whole-body validation.
-	if !summaryFormatSupported(normalized) || len(body) == 0 || !ojson.ValidBytes(body) {
+	if !summaryFormatSupported(normalized) || len(body) == 0 || !tprHasSummaryConfig(body, normalized) || !ojson.ValidBytes(body) { // TPR: validate only a body that has one
 		return SummaryConfig{}
 	}
 	return extractSummaryConfigFromGetter(func(path string) ojson.Result {

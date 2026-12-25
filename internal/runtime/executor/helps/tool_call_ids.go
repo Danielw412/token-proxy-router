@@ -8,6 +8,7 @@ import (
 
 	"github.com/MoeForge/moego/base64"
 	"github.com/MoeForge/moego/ojson"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 )
 
 const devinToolIDPrefix = "cpa_tid_v1_"
@@ -134,7 +135,7 @@ func NormalizeClaudeToolCallIDsDoc(doc *ojson.Doc) bool {
 	}
 	var targets []idTarget
 	used := make(map[string]bool)
-	for msgIdx, message := range doc.Get("messages").Array() {
+	for msgIdx, message := range reqbody.ToolIDMessages(doc).Array() { // TPR: nothing when every ID is portable
 		for blockIdx, block := range message.Get("content").Array() {
 			field := ""
 			switch block.Get("type").String() {
