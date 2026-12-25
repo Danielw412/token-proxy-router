@@ -54,6 +54,7 @@ has to differ, update this file in the same commit.
 | `internal/tpr/alerts` | Quota alerts and notification delivery. |
 | `internal/tpr/health` | Account health. |
 | `internal/tpr/stream` | Direct delivery of streamed token deltas. |
+| `internal/tpr/codexinput`, `reqbody` | One-pass reading of large Codex and Claude requests. |
 | `internal/tpr/keyusage` | Usage per client API key. |
 | `internal/tpr/cli` | `tpr` subcommands. |
 | `internal/tpr/setup` | First run and setup wizard state. |
@@ -108,6 +109,11 @@ has to differ, update this file in the same commit.
   every earlier event has left the normal path. Everything else, and any stream that a
   plugin interceptor or a model alias must see, takes upstream's path unchanged. It covers
   Codex and Responses clients on Codex accounts, and Claude clients on Claude accounts.
+- **Large request bodies are read once.** Upstream scans the whole conversation dozens of
+  times per request. `internal/tpr/codexinput` and `internal/tpr/reqbody` read it once and let
+  a step skip what cannot concern it. They answer only for bodies they understand completely;
+  duplicate or escaped keys, malformed JSON and anything else unusual run upstream's code.
+  What is sent upstream stays byte for byte the same.
 - **The service goes first on a busy machine.** Its systemd unit has `CPUWeight=1000`, where
   other user services have 100. The server applies the same weight at startup when its unit
   was written by an older version, and leaves a weight the user set alone. On Windows the
