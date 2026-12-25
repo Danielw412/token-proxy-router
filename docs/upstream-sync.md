@@ -107,21 +107,20 @@ stream hooks, drop the one in the executor (`NewReader` and `Start`) and the res
 | Upstream file | Change |
 | --- | --- |
 | `sdk/cliproxy/executor/types.go` | `StreamChunk.Mark` numbers a chunk for `internal/tpr/stream`. |
-| `internal/runtime/executor/codex_executor_stream.go` | One import. `ExecuteStream` reads the reply through `tprstream.NewReader`, starts it before the stream loop when events pass through untranslated (`modelOnly`), and marks the chunks it sends. |
-| `internal/runtime/executor/claude_executor_stream.go` | The same, in the branch that forwards Claude's events to a Claude client. |
+| `internal/runtime/executor/codex_executor_stream.go` | One import. Request: `ExecuteStream` calls `tprDetachInput` before the compaction step, `attach` before the encrypted reasoning check, `relevant` before the request is built, and `logBody` for the request log. Reply: it reads through `tprstream.NewReader`, starts it before the stream loop when events pass through untranslated (`modelOnly`), and marks the chunks it sends. |
+| `internal/runtime/executor/claude_executor_stream.go` | Reply: the same, in the branch that forwards Claude's events to a Claude client. |
 | `sdk/cliproxy/auth/conductor_stream.go` | One import. `wrapStreamResultWithCancelAndAuthResolver` turns direct delivery off when it rewrites model names. |
 | `sdk/api/handlers/handlers_stream.go` | `executeStreamWithAuthManagerFormats` starts a lane, turns it off for stream interceptors, and tells it when a chunk is passed on and done with. |
 | `sdk/api/handlers/stream_forwarder.go` | A `WriteDeltas` option. `ForwardStream` attaches the lane, holds it while it writes and releases it while it waits. |
 | `sdk/api/handlers/tpr_stream_lane.go` | New file. Connects the two above to `internal/tpr/stream`. |
-| `sdk/api/handlers/claude/code_handlers.go`, `sdk/api/handlers/openai/openai_responses_handlers.go` | One `WriteDeltas` line each. |
+| `sdk/api/handlers/claude/code_handlers.go` | One `WriteDeltas` line. |
+| `sdk/api/handlers/openai/openai_responses_handlers.go` | One import and one `WriteDeltas` line. `prepareCodexRequestPayload` calls `codexinput.Keep`, and `handleStreamingResponse` calls `codexinput.Drop`. |
 | `sdk/api/handlers/claude/tpr_deltas.go`, `sdk/api/handlers/openai/tpr_deltas.go`, and their tests | New files. Write plain deltas without parsing them again. |
 | `internal/api/middleware/response_writer.go` | `captureCurrentHeaders` returns early when nothing changed since the last capture. |
 | `internal/api/middleware/request_logging.go` | One line in `deferredRequestBodyCapture.Read` sizes the buffer for the request body once. |
 | `internal/api/middleware/tpr_headers.go`, `tpr_headers_test.go` | New files for both. |
-| `internal/runtime/executor/codex_executor_stream.go` | In `ExecuteStream`: `tprDetachInput` before the compaction step, `attach` before the encrypted reasoning check, `relevant` before the request is built, and `logBody` for the request log. |
-| `internal/runtime/executor/codex_websockets_stream.go` | The first three of those in `prepareCodexWebsocketStream`. `baseModel` moves up one statement. |
+| `internal/runtime/executor/codex_websockets_stream.go` | `prepareCodexWebsocketStream` calls `tprDetachInput`, `attach` and `relevant` too. `baseModel` moves up one statement. |
 | `internal/runtime/executor/tpr_codex_input.go`, `tpr_codex_input_test.go` | New files. Codex's request steps run without the plain items of the input. |
-| `sdk/api/handlers/openai/openai_responses_handlers.go` | One import. `prepareCodexRequestPayload` calls `codexinput.Keep`, and `handleStreamingResponse` calls `codexinput.Drop`. |
 | `sdk/translator/tpr_hooks.go` | New file. Reports whether a plugin sees request bodies. |
 | `internal/runtime/executor/helps/ojson_body.go`, `tpr_ojson_body.go`, `tpr_ojson_body_test.go` | `NewOJSONDocBody` returns TPR's reader, which needs no second goroutine. The other two files are new. |
 | `internal/runtime/executor/helps/logging_helpers.go`, `tpr_request_log.go`, `tpr_request_log_test.go`, `internal/logging/tpr_request_capture.go` | `deferAPIRequestToCapture` tries `tprCaptureRequest` first, which keeps no copy of the input. The other files are new. |
@@ -146,7 +145,8 @@ Every hook is marked `// TPR:`, and `internal/tpr/router/README.md` explains how
 | `sdk/cliproxy/tpr_hooks.go` | New file. `Service.TPRAttachment` hands that hook the auth manager and a config reader. |
 | `sdk/cliproxy/auth/tpr_hooks.go`, `tpr_hooks_test.go` | New files. `Manager.SetSchedulerFront` keeps the router in front of the plugin scheduler. |
 | `sdk/cliproxy/auth/conductor.go` | One `schedulerFront` field on `Manager`. |
-| `sdk/cliproxy/auth/conductor_selection.go` | One line in `SetPluginScheduler` chains through the front. |
+| `sdk/cliproxy/auth/conductor_selection.go` | One line in `SetPluginScheduler` chains through the front. `pickNextLegacy` and `pickNextMixedLegacy` each call `tprPick` right after the check for no candidates. |
+| `sdk/cliproxy/auth/tpr_selection.go`, `tpr_selection_test.go` | New files. `tprPick` lets the native router decide without copying every account. |
 | `internal/logging/requestmeta.go` | Stores attempt `(provider, authID)` on `responseHeadersHolder` and notifies TPR's early response-header observer in `SetResponseHeaders` and `MergeResponseHeaders`. |
 | `internal/logging/tpr_header_observer.go`, `tpr_header_observer_test.go` | New files. Early quota header observer callback for TTFT routing updates. |
 | `internal/runtime/executor/helps/usage_helpers.go` | One call in `NewUsageReporter` tags the attempt context with `(provider, auth.ID)` via `internallogging.SetResponseHeadersAuth`. |
@@ -157,6 +157,8 @@ After a merge, check that these still hold:
 
 - `SetPluginScheduler` is still the only place that writes `Manager.pluginScheduler` outside
   `tpr_hooks.go`. A new write would bypass the front.
+- `tprPick` still handles availability, rejections and the selection ID like
+  `availableAuthsForSelector` and `pickViaPluginScheduler`.
 - `pickViaPluginScheduler` still passes the session metadata that `session.Enrich` computes,
   `canonical_session_id` and `parent_session_id`. Claude's `metadata.user_id` reaches the router
   that way, because the scheduler never sees the request body.
