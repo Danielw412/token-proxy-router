@@ -27,6 +27,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/httpwire"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/codexinput"
 	translatorcommon "github.com/router-for-me/CLIProxyAPI/v8/internal/translator/common"
 	sdkaccess "github.com/router-for-me/CLIProxyAPI/v8/sdk/access"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
@@ -986,7 +987,7 @@ func (h *OpenAIResponsesAPIHandler) prepareCodexRequestPayload(c *gin.Context, p
 	doc := ojson.NewDoc(payload)
 	toolsChanged := h.prepareCodexMultiAgentV2ToolsDoc(c, doc)
 	orphanChanged := h.prepareCodexOrphanDelegationDoc(c, doc)
-	toolOutputChanged := translatorcommon.SanitizeOrphanResponsesToolOutputsDoc(doc)
+	toolOutputChanged := !codexinput.Keep(c, payload) && translatorcommon.SanitizeOrphanResponsesToolOutputsDoc(doc) // TPR: one pass, which the executor reuses
 	if len(payload) == 0 || (!toolsChanged && !orphanChanged && !toolOutputChanged) {
 		return payload
 	}
@@ -1167,6 +1168,7 @@ func (h *OpenAIResponsesAPIHandler) handleStreamingResponse(c *gin.Context, rawJ
 	dataChan, resolvedHeaders, errChan, okBootstrap := h.ExecuteStreamWithPreFTKeepAlive(
 		c, cliCtx, cliCancel, h.HandlerType(), modelName, rawJSON, "", keepAliveC, writeKeepAlive,
 	)
+	codexinput.Drop(c) // TPR
 	if !okBootstrap {
 		return
 	}

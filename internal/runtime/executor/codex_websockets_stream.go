@@ -960,10 +960,11 @@ type codexWebsocketPrepared struct {
 }
 
 func (e *CodexWebsocketsExecutor) prepareCodexWebsocketStream(ctx context.Context, auth *cliproxyauth.Auth, req cliproxyexecutor.Request, opts cliproxyexecutor.Options, sessions ...*codexWebsocketSession) (*codexWebsocketPrepared, error) {
+	baseModel := thinking.ParseSuffix(req.Model).ModelName
+	detached := e.tprDetachInput(ctx, "codex-websockets", auth, baseModel, &req, &opts) // TPR: the steps below run without the plain input items
 	if errPrev := rejectSyntheticCompactionPreviousResponseID(ctx, req.Payload); errPrev != nil {
 		return nil, errPrev
 	}
-	baseModel := thinking.ParseSuffix(req.Model).ModelName
 	isCompat, errExpand := e.expandCodexResponsesCompaction(ctx, auth, &req, &opts, baseModel)
 	if errExpand != nil {
 		return nil, compactionExpandError(errExpand)
@@ -1061,6 +1062,10 @@ func (e *CodexWebsocketsExecutor) prepareCodexWebsocketStream(ctx context.Contex
 		inputItems = nil
 	}
 	replayScope.persistent = persistent
+	inputItems, attached := detached.attach(doc, inputItems) // TPR: put the input back
+	if !attached {
+		return e.prepareCodexWebsocketStream(tprKeepInput(ctx), auth, detached.req, detached.opts, sessions...)
+	}
 	inputItems, _ = sanitizeOpenAIResponsesReasoningEncryptedContentWithCompatModelAndBaseURLItemsDocWithItems(ctx, "codex websockets executor", doc, inputItems, isCompat, targetModel, baseURL)
 
 	httpURL := strings.TrimSuffix(baseURL, "/") + "/responses"
@@ -1072,6 +1077,9 @@ func (e *CodexWebsocketsExecutor) prepareCodexWebsocketStream(ctx context.Contex
 	wsHeaders, _, errPromptCache := applyCodexPromptCacheHeadersWithContextDoc(ctx, from, req, doc, opts.Headers)
 	if errPromptCache != nil {
 		return nil, errPromptCache
+	}
+	if !useSIWC { // TPR: SIWC's body rules below need the whole input
+		inputItems = detached.relevant(inputItems)
 	}
 	var idsChanged bool
 	if inputItems != nil {
