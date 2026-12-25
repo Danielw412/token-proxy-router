@@ -1,9 +1,39 @@
 package middleware
 
 import (
+	"io"
 	"net/http"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
+
+func TestTPRSizeBuffer(t *testing.T) {
+	body := strings.Repeat("x", 5000)
+	for name, tc := range map[string]struct {
+		length int64
+		exact  bool
+	}{
+		"known length":   {5000, true},
+		"unknown length": {-1, false},
+		"wrong length":   {10, false},
+		"huge length":    {maxErrorOnlyCapturedRequestBodyBytes + 1, false},
+	} {
+		c := &deferredRequestBodyCapture{body: io.NopCloser(iotest.HalfReader(strings.NewReader(body))), contentLength: tc.length}
+		if got, err := io.ReadAll(c); err != nil || string(got) != body {
+			t.Fatalf("%s: read %d bytes, %v", name, len(got), err)
+		}
+		if c.memBuf.String() != body {
+			t.Errorf("%s: captured %d bytes", name, c.memBuf.Len())
+		}
+		if tc.exact && c.memBuf.Cap() > 6000 {
+			t.Errorf("%s: the buffer grew to %d bytes", name, c.memBuf.Cap())
+		}
+		if !tc.exact && c.memBuf.Cap() > 20000 {
+			t.Errorf("%s: %d bytes were set aside", name, c.memBuf.Cap())
+		}
+	}
+}
 
 func TestTPRSameHeaders(t *testing.T) {
 	captured := map[string][]string{"A": {"1"}, "B": {"1", "2"}, "Removed": {"x"}}
