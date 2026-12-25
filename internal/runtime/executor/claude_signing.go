@@ -12,6 +12,7 @@ import (
 	xxHash64 "github.com/pierrec/xxHash/xxHash64"
 	claudeauth "github.com/router-for-me/CLIProxyAPI/v8/internal/auth/claude"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/reqbody"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
 	cliproxyauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
@@ -546,6 +547,10 @@ func (scanner *claudeCCHJSONScanner) parseString() (start, end int, err error) {
 	}
 
 	start = scanner.pos
+	if quote := reqbody.StringEnd(scanner.body, start+1); quote >= 0 { // TPR: finds the end of long strings in larger steps
+		scanner.pos = quote + 1
+		return start, scanner.pos, nil
+	}
 	scanner.pos++
 	for scanner.pos < len(scanner.body) {
 		switch scanner.body[scanner.pos] {
