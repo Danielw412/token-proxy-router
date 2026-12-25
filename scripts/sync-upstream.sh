@@ -150,7 +150,8 @@ git add UPSTREAM.md internal/tpr/update/release.go
 git commit -q -m "Record upstream server $server_tag and panel $panel_tag"
 
 if "$run_tests"; then
-	if ! go vet ./internal/tpr/... ./cmd/server || ! go test ./internal/tpr/... ./internal/managementasset ./internal/api/...; then
+	if ! go vet ./internal/tpr/... ./cmd/server || ! go test ./internal/tpr/... ./internal/managementasset ./internal/api/... ||
+		! go test -run '^(Test|Fuzz)TPR|SchedulerFront|BorrowedPick' ./internal/logging ./internal/signature ./internal/thinking ./internal/runtime/executor/... ./sdk/api/handlers/... ./sdk/cliproxy/auth ./sdk/translator; then
 		echo "Tests failed on $branch." >&2
 		exit 3
 	fi
