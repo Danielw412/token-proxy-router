@@ -7,10 +7,13 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -149,6 +152,13 @@ type Account struct {
 	// staggerSent: a staggered start was handed out for this account at
 	// staggerSent and its result is not in yet (in memory only).
 	staggerSent time.Time
+	// role, order and limit are what the settings say about this account. Only
+	// Engine.applySettings sets them.
+	role  string
+	order int
+	limit AccountLimit
+	// offeredTo is the number of the last pick that may use this account.
+	offeredTo int64
 }
 
 // Binding pins a session family (a main agent plus its subagents/forks) to an account.
@@ -214,6 +224,8 @@ type Engine struct {
 	settings       Settings
 	warnings       []string
 	st             State
+	accounts       []*Account // the accounts of st.Accounts, sorted by ID
+	ranking        []rankItem // rank's result, reused by the next call
 	dirty          bool
 	lastNote       time.Time
 	picks          int64
@@ -222,7 +234,13 @@ type Engine struct {
 	listeningSince time.Time
 	pending        []HistoryEntry
 	stats          map[string]int64
-	pickModel      string // model of the pick being decided (under mu)
+
+	// enabled and holding repeat settings.Enabled and whether a pause or slow down
+	// is on, so that a request can check them without the lock.
+	enabled atomic.Bool
+	holding atomic.Bool
+
+	saveMu sync.Mutex // one Save at a time, so an older state never replaces a newer one
 }
 
 // New creates a Codex pool engine with the given settings.
@@ -237,6 +255,7 @@ func NewForProvider(provider string, settings Settings, warnings []string, clock
 	}
 	e := &Engine{provider: provider, now: clock, settings: settings, warnings: warnings}
 	e.st = emptyState()
+	e.enabled.Store(settings.Enabled)
 	return e
 }
 
@@ -257,6 +276,10 @@ func (e *Engine) Configure(settings Settings, warnings []string) {
 	old := e.settings
 	e.settings = settings
 	e.warnings = warnings
+	e.enabled.Store(settings.Enabled)
+	for _, a := range e.accounts {
+		e.applySettings(a)
+	}
 	e.trimHistory()
 	if old.AutoStartWindows != settings.AutoStartWindows {
 		if settings.AutoStartWindows {
@@ -279,6 +302,9 @@ func (e *Engine) Configure(settings Settings, warnings []string) {
 	}
 	e.dirty = true
 }
+
+// Enabled reports whether the pool's router is on.
+func (e *Engine) Enabled() bool { return e.enabled.Load() }
 
 // Settings returns the effective settings and any normalization warnings.
 func (e *Engine) Settings() (Settings, []string) {
@@ -321,49 +347,115 @@ func (e *Engine) Restore(st State) {
 	}
 	st.Version = 1
 	e.st = st
+	e.accounts = make([]*Account, 0, len(st.Accounts))
+	for _, a := range st.Accounts {
+		e.applySettings(a)
+		e.accounts = append(e.accounts, a)
+	}
+	slices.SortFunc(e.accounts, compareIDs)
+	e.updateHolding()
 	e.trimHistory()
 }
 
-// Export returns a deep-enough copy of state for persistence and whether it
-// changed since the last export.
-func (e *Engine) Export() (State, bool) {
+func compareIDs(a, b *Account) int { return strings.Compare(a.ID, b.ID) }
+
+// applySettings copies what the settings say about an account into it, so that
+// routing need not search their lists. It runs whenever the settings change and
+// for every account that is added.
+func (e *Engine) applySettings(a *Account) {
+	a.role = e.settings.Role(a.ID)
+	a.order = e.settings.OrderIndex(a.ID)
+	a.limit = e.settings.AccountLimits[a.ID]
+}
+
+// snapshot is a copy of the state that can be used outside the lock. Its sessions
+// and links are lists, because filling a map with thousands of entries would hold
+// up every request; State.Families and State.Links are left out.
+type snapshot struct {
+	State
+	families []savedFamily
+	links    []savedLink
+}
+
+type savedFamily struct {
+	id string
+	Binding
+}
+
+type savedLink struct {
+	id string
+	Link
+}
+
+// snapshot copies the state and reports whether it changed since the last snapshot.
+// Unless always is set, an unchanged state is not copied.
+func (e *Engine) snapshot(always bool) (s snapshot, dirty bool) {
+	e.mu.Lock()
+	families, links, skip := len(e.st.Families), len(e.st.Links), !e.dirty && !always
+	e.mu.Unlock()
+	if skip {
+		return s, false
+	}
+	// The memory for thousands of entries is set aside before the lock is taken again.
+	s.families = make([]savedFamily, 0, families+families/8)
+	s.links = make([]savedLink, 0, links+links/8)
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	dirty := e.dirty
-	e.dirty = false
-	st := e.st
-	st.History = append([]HistoryEntry(nil), e.st.History...)
-	st.Families = make(map[string]*Binding, len(e.st.Families))
-	for k, v := range e.st.Families {
-		b := *v
-		st.Families[k] = &b
-	}
-	st.Links = make(map[string]Link, len(e.st.Links))
-	for k, v := range e.st.Links {
-		st.Links[k] = v
-	}
-	st.Accounts = make(map[string]*Account, len(e.st.Accounts))
-	for k, v := range e.st.Accounts {
-		a := *v
-		if v.Quota != nil {
-			q := *v.Quota
-			a.Quota = &q
-		}
-		if v.ModelBlocks != nil {
-			a.ModelBlocks = make(map[string]time.Time, len(v.ModelBlocks))
-			for m, t := range v.ModelBlocks {
-				a.ModelBlocks[m] = t
-			}
-		}
-		st.Accounts[k] = &a
-	}
-	st.Starts = append([]StartPlan(nil), e.st.Starts...)
-	st.StartLog = append([]StartResult(nil), e.st.StartLog...)
+	dirty, e.dirty = e.dirty, false
+	s.State = e.st
+	s.Families, s.Links = nil, nil
+	s.History = append([]HistoryEntry(nil), e.st.History...)
+	s.Starts = append([]StartPlan(nil), e.st.Starts...)
+	s.StartLog = append([]StartResult(nil), e.st.StartLog...)
 	if e.st.Pause != nil {
 		p := *e.st.Pause
-		st.Pause = &p
+		s.Pause = &p
 	}
-	return st, dirty
+	s.Accounts = make(map[string]*Account, len(e.st.Accounts))
+	for id, account := range e.st.Accounts {
+		a := *account
+		if a.Quota != nil {
+			q := *a.Quota
+			a.Quota = &q
+		}
+		a.ModelBlocks = maps.Clone(a.ModelBlocks)
+		s.Accounts[id] = &a
+	}
+	for id, b := range e.st.Families {
+		s.families = append(s.families, savedFamily{id, *b})
+	}
+	// Everything above is from one moment. Each link stands alone, so one that is
+	// added or renewed while requests get their turn is right either way.
+	for id, l := range e.st.Links {
+		e.letRequestsIn(len(s.links))
+		s.links = append(s.links, savedLink{id, l})
+	}
+	return s, dirty
+}
+
+// letRequestsIn gives up the lock for a moment every thousandth step of a loop, so
+// that a long one does not hold up requests. The state may change meanwhile.
+func (e *Engine) letRequestsIn(step int) {
+	if step%1000 == 999 {
+		e.mu.Unlock()
+		e.mu.Lock()
+	}
+}
+
+// Export returns a copy of the state and whether it changed since the last export
+// or save.
+func (e *Engine) Export() (State, bool) {
+	s, dirty := e.snapshot(true)
+	s.Families = make(map[string]*Binding, len(s.families))
+	for i := range s.families {
+		s.Families[s.families[i].id] = &s.families[i].Binding
+	}
+	s.Links = make(map[string]Link, len(s.links))
+	for i := range s.links {
+		s.Links[s.links[i].id] = s.links[i].Link
+	}
+	return s.State, dirty
 }
 
 // MarkDirty forces the next Export to report a change.
@@ -379,22 +471,45 @@ func (e *Engine) MarkDirty() {
 
 // Pick chooses the credential for one request.
 func (e *Engine) Pick(req PickRequest) PickResult {
-	offered := make([]string, 0, len(req.Candidates))
+	ids := make([]string, 0, 16)
 	others := 0
-	for _, c := range req.Candidates {
-		if strings.EqualFold(strings.TrimSpace(c.Provider), e.provider) && c.ID != "" {
-			offered = append(offered, c.ID)
+	for i := range req.Candidates {
+		c := &req.Candidates[i]
+		if c.ID != "" && strings.EqualFold(strings.TrimSpace(c.Provider), e.provider) {
+			ids = append(ids, c.ID)
 		} else {
 			others++
 		}
 	}
-	if len(offered) == 0 {
+	if len(ids) == 0 {
 		return PickResult{Reason: "no " + e.provider + " candidates"}
 	}
+	// Everything that depends only on the request happens before the lock.
+	ref, hasSession := ExtractSession(req.Headers, req.Metadata)
+	pinned := metaString(req.Metadata, "pinned_auth_id")
+	model := normalizeModel(req.Model)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	res := e.pickLocked(req, offered, others)
+	now := e.now()
+	e.picks++
+	offered := make([]*Account, 0, 16)
+	for _, id := range ids {
+		a := e.account(id)
+		a.lastSeen = now
+		a.offeredTo = e.picks
+		offered = append(offered, a)
+	}
+	family := ""
+	if hasSession {
+		family = e.familyRoot(ref, now)
+	}
+	res := e.route(offered, others, family, pinned, model, now)
+	if res.Handled && !res.Reject && res.AuthID != "" {
+		if b := e.binding(family); b != nil {
+			b.Last = res.AuthID
+		}
+	}
 	if e.stats == nil {
 		e.stats = map[string]int64{}
 	}
@@ -402,12 +517,35 @@ func (e *Engine) Pick(req PickRequest) PickResult {
 	return res
 }
 
+const (
+	reasonWebSocket  = "websocket pinned"
+	reasonPin        = "manual pin"
+	reasonNewSession = "new session → current account"
+	reasonAffinity   = "session affinity"
+	reasonRejoined   = "cold session joined current account"
+	reasonDetour     = "temporary detour (binding kept)"
+)
+
 func statKey(r PickResult) string {
 	switch {
 	case r.Reject:
 		return "rejected"
 	case !r.Handled:
 		return "deferred"
+	}
+	switch r.Reason {
+	case reasonAffinity:
+		return "affinity"
+	case reasonNewSession:
+		return "new_session"
+	case reasonWebSocket:
+		return "websocket_pinned"
+	case reasonPin:
+		return "manual"
+	case reasonRejoined:
+		return "rejoined"
+	case reasonDetour:
+		return "detour"
 	}
 	for _, k := range []struct{ substr, key string }{
 		{"websocket pinned", "websocket_pinned"}, {"session affinity", "affinity"}, {"new session", "new_session"},
@@ -421,51 +559,36 @@ func statKey(r PickResult) string {
 	return "other"
 }
 
-func (e *Engine) pickLocked(req PickRequest, offered []string, others int) (res PickResult) {
-	now := e.now()
-	e.picks++
-	e.pickModel = normalizeModel(req.Model)
-	defer func() { e.pickModel = "" }()
-	avail := make(map[string]bool, len(offered))
-	for _, id := range offered {
-		a := e.account(id)
-		a.lastSeen = now
-		avail[id] = true
-	}
+// mayUse reports whether the pick being decided may use an account: the host
+// offered it, and it is not at a usage limit the user set.
+func (e *Engine) mayUse(a *Account) bool { return a != nil && a.offeredTo == e.picks }
 
-	family := ""
-	if ref, ok := ExtractSession(req.Headers, req.Metadata); ok {
-		family = e.familyRoot(ref, now)
-	}
-	defer func() {
-		if b := e.binding(family); b != nil && res.Handled && !res.Reject && res.AuthID != "" {
-			b.Last = res.AuthID
-		}
-	}()
-
+// route decides one request. offered are the pool's accounts the host offers for
+// it, and others counts candidates of other providers.
+func (e *Engine) route(offered []*Account, others int, family, pinned, model string, now time.Time) PickResult {
 	// A Responses websocket that already committed to an account is pinned by
 	// the proxy; switching it would force a replay, so it always continues.
-	if pinned := metaString(req.Metadata, "pinned_auth_id"); pinned != "" {
-		if avail[pinned] {
+	if pinned != "" {
+		if e.mayUse(e.st.Accounts[pinned]) {
 			e.touchFamily(family, now)
-			return PickResult{Handled: true, AuthID: pinned, Reason: "websocket pinned"}
+			return PickResult{Handled: true, AuthID: pinned, Reason: reasonWebSocket}
 		}
 		return PickResult{Reason: "pinned auth unavailable"}
 	}
 
 	// A reserve is an explicit exclusion, including for manual pins and lenient picks.
 	limited := false
-	for id := range avail {
-		if e.atLimit(id, now) {
-			delete(avail, id)
+	for _, a := range offered {
+		if e.atLimit(a, now) {
+			a.offeredTo = 0
 			limited = true
 		}
 	}
 	if e.st.Mode == ModeManual && e.st.Pinned != "" {
 		pin := e.st.Pinned
-		if avail[pin] {
+		if e.mayUse(e.st.Accounts[pin]) {
 			e.bindFamily(family, pin, now, "migrate", "pinned account")
-			return PickResult{Handled: true, AuthID: pin, Reason: "manual pin"}
+			return PickResult{Handled: true, AuthID: pin, Reason: reasonPin}
 		}
 		if e.settings.ManualFallback == FallbackStrict {
 			if others > 0 {
@@ -484,14 +607,14 @@ func (e *Engine) pickLocked(req PickRequest, offered []string, others int) (res 
 		e.evaluateActive(now)
 	}
 
-	target, reason := e.decide(family, avail, now)
+	target, reason := e.decide(family, model, now)
 	if target != "" {
 		return PickResult{Handled: true, AuthID: target, Reason: reason}
 	}
 	// Nothing passes the router's own checks (e.g. every offered account is
 	// marked exhausted). The host still offers them, so never reject on the
 	// router's say-so: try the least-bad account the user has not switched Off.
-	if t := e.lenientPick(family, avail, now); t != "" {
+	if t := e.lenientPick(family, now); t != "" {
 		return PickResult{Handled: true, AuthID: t, Reason: "lenient: every offered account looks exhausted"}
 	}
 	if others > 0 {
@@ -509,17 +632,19 @@ func (e *Engine) pickLocked(req PickRequest, offered []string, others int) (res 
 // lenientPick chooses among offered accounts that are not switched Off,
 // ignoring the router's own quota blocks: the session's bound account if
 // possible, otherwise the one with the most remaining quota.
-func (e *Engine) lenientPick(family string, avail map[string]bool, now time.Time) string {
-	if b := e.binding(family); b != nil && avail[b.Account] && e.settings.Role(b.Account) != RoleOff {
-		return b.Account
+func (e *Engine) lenientPick(family string, now time.Time) string {
+	if b := e.binding(family); b != nil {
+		if a := e.st.Accounts[b.Account]; e.mayUse(a) && a.role != RoleOff {
+			return a.ID
+		}
 	}
 	best, bestRem := "", -1.0
-	for _, id := range keys(avail) {
-		if e.settings.Role(id) == RoleOff {
+	for _, a := range e.accounts {
+		if !e.mayUse(a) || a.role == RoleOff {
 			continue
 		}
-		if r := e.mustRemaining(id, now); r > bestRem {
-			best, bestRem = id, r
+		if r := a.mustRemaining(now); r > bestRem {
+			best, bestRem = a.ID, r
 		}
 	}
 	return best
@@ -534,30 +659,31 @@ func normalizeModel(m string) string {
 	return strings.TrimSpace(m)
 }
 
-// decide picks an account for a family given the request's available set.
-func (e *Engine) decide(family string, avail map[string]bool, now time.Time) (string, string) {
-	active := e.st.Active
-	if e.st.Mode == ModeManual {
+// decide picks an account for a family among those the request may use.
+func (e *Engine) decide(family, model string, now time.Time) (string, string) {
+	var active *Account
+	if e.st.Mode != ModeManual {
 		// Manual mode with the pin unavailable: behave like auto but never
 		// move the global active account.
-		active = ""
+		active = e.st.Accounts[e.st.Active]
 	}
-	usable := func(id string) bool { return e.usableAuto(id, now) && !e.modelBlocked(id, now) }
-	rankReq := func(exclude string) []string {
-		var out []string
-		for _, id := range e.rank(keys(avail), now, exclude) {
-			if !e.modelBlocked(id, now) {
-				out = append(out, id)
+	usable := func(a *Account) bool {
+		return e.mayUse(a) && e.usableAuto(a, now) && !a.modelBlocked(model, now)
+	}
+	best := func(exclude *Account) *Account {
+		for _, item := range e.rank(now, exclude, e.mayUse) {
+			if !item.account.modelBlocked(model, now) {
+				return item.account
 			}
 		}
-		return out
+		return nil
 	}
 	fallback := func() string {
-		if active != "" && avail[active] && usable(active) {
-			return active
+		if usable(active) {
+			return active.ID
 		}
-		if ranked := rankReq(""); len(ranked) > 0 {
-			return ranked[0]
+		if a := best(nil); a != nil {
+			return a.ID
 		}
 		return ""
 	}
@@ -569,75 +695,75 @@ func (e *Engine) decide(family string, avail map[string]bool, now time.Time) (st
 			e.st.Families[family] = &Binding{Account: t, BoundAt: now, LastSeen: now, Requests: 1}
 			e.dirty = true
 		}
-		return t, "new session → current account"
+		return t, reasonNewSession
 	}
 
-	x := b.Account
+	x := e.st.Accounts[b.Account]
 	idle := e.idleFor(b, now)
 	b.LastSeen = now
 	b.Requests++
-	switch {
-	case avail[x] && usable(x) && !e.low(x, now):
+	if usable(x) {
 		b.DetourSince = time.Time{}
-		// A session idle past the cache window has nothing left to preserve,
-		// so it rejoins the current account instead of lingering elsewhere.
-		if idle > e.cacheWarm() && active != "" && active != x && avail[active] &&
-			usable(active) && !e.low(active, now) {
-			e.rebind(family, b, active, now, "rejoin", "idle long enough that its cache expired")
-			return active, "cold session joined current account"
+		if !e.low(x, now) {
+			// A session idle past the cache window has nothing left to preserve,
+			// so it rejoins the current account instead of lingering elsewhere.
+			if idle > e.cacheWarm() && active != x && usable(active) && !e.low(active, now) {
+				e.rebind(family, b, active.ID, now, "rejoin", "idle long enough that its cache expired")
+				return active.ID, reasonRejoined
+			}
+			return x.ID, reasonAffinity
 		}
-		return x, "session affinity"
-	case avail[x] && usable(x) && e.low(x, now):
-		b.DetourSince = time.Time{}
-		ranked := rankReq(x)
-		if len(ranked) > 0 && !e.low(ranked[0], now) {
-			to := ranked[0]
-			if active != "" && avail[active] && usable(active) && !e.low(active, now) {
+		if to := best(x); to != nil && !e.low(to, now) {
+			if usable(active) && !e.low(active, now) {
 				to = active
 			}
-			e.rebind(family, b, to, now, "migrate", fmt.Sprintf("below %.0f%% remaining", e.settings.SwitchThresholdPercent))
-			return to, "migrated: below threshold"
+			e.rebind(family, b, to.ID, now, "migrate", fmt.Sprintf("below %.0f%% remaining", e.settings.SwitchThresholdPercent))
+			return to.ID, "migrated: below threshold"
 		}
-		return x, "below threshold but no healthier account"
-	default:
-		// x is unavailable for this request, blocked, or excluded by the user.
-		blocked := e.isBlocked(x, now)
-		off := e.settings.Role(x) == RoleOff
-		t := fallback()
-		if t == "" {
-			return "", ""
-		}
-		// Quota exhaustion, an Off role, removal from the proxy or a long
-		// outage move the session now. A model-specific limit or a short host
-		// cooldown/retry exclusion only detours this request: the binding (and
-		// its cache) survives for detourGrace.
-		if blocked || off || e.atLimit(x, now) || !e.hostEnabled(x, now) || e.hostDownLong(x, now) {
-			why := "unavailable in the proxy"
-			switch {
-			case e.atLimit(x, now):
-				why = "account usage limit reached"
-			case off:
-				why = "set to Off for automatic routing"
-			case !e.hostEnabled(x, now):
-				why = "removed or disabled in the proxy"
-			case blocked:
-				why = "quota exhausted"
-				if a := e.st.Accounts[x]; a != nil && a.BlockReason != "" {
-					why = a.BlockReason
-				}
-			}
-			e.rebind(family, b, t, now, "migrate", why)
-			return t, "migrated: " + why
-		}
-		if b.DetourSince.IsZero() {
-			b.DetourSince = now
-		}
-		if now.Sub(b.DetourSince) >= detourGrace {
-			e.rebind(family, b, t, now, "migrate", fmt.Sprintf("unavailable for over %d minutes", int(detourGrace.Minutes())))
-			return t, "migrated: unavailable"
-		}
-		return t, "temporary detour (binding kept)"
+		return x.ID, "below threshold but no healthier account"
 	}
+
+	// x is unavailable for this request, blocked, or excluded by the user.
+	t := fallback()
+	if t == "" {
+		return "", ""
+	}
+	// Quota exhaustion, an Off role, removal from the proxy or a long
+	// outage move the session now. A model-specific limit or a short host
+	// cooldown/retry exclusion only detours this request: the binding (and
+	// its cache) survives for detourGrace.
+	why := ""
+	switch {
+	case e.atLimit(x, now):
+		why = "account usage limit reached"
+	case e.settings.Role(b.Account) == RoleOff:
+		why = "set to Off for automatic routing"
+	case !e.hostEnabled(x, now):
+		why = "removed or disabled in the proxy"
+	case x.blocked(now):
+		why = firstSet(x.BlockReason, "quota exhausted")
+	case x.hostDownLong(now):
+		why = "unavailable in the proxy"
+	}
+	if why != "" {
+		e.rebind(family, b, t, now, "migrate", why)
+		return t, "migrated: " + why
+	}
+	if b.DetourSince.IsZero() {
+		b.DetourSince = now
+	}
+	if now.Sub(b.DetourSince) >= detourGrace {
+		e.rebind(family, b, t, now, "migrate", fmt.Sprintf("unavailable for over %d minutes", int(detourGrace.Minutes())))
+		return t, "migrated: unavailable"
+	}
+	return t, reasonDetour
+}
+
+func firstSet(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // touchFamily records activity on a session without changing its binding.
@@ -693,14 +819,14 @@ func (e *Engine) familyRoot(ref SessionRef, now time.Time) string {
 		}
 	}
 	id := ref.ID
-	seen := map[string]bool{id: true}
-	for i := 0; i < 16; i++ {
+	seen := append(make([]string, 0, 17), id)
+	for range 16 {
 		l, ok := e.st.Links[id]
-		if !ok || l.Parent == "" || seen[l.Parent] {
+		if !ok || l.Parent == "" || slices.Contains(seen, l.Parent) {
 			break
 		}
 		id = l.Parent
-		seen[id] = true
+		seen = append(seen, id)
 	}
 	// A child seen before its family root was bound inherits nothing yet;
 	// whichever member arrives first binds the family.
@@ -718,18 +844,14 @@ func (e *Engine) evaluateActive(now time.Time) {
 	if e.st.Mode == ModeManual {
 		return
 	}
-	all := e.knownIDs()
-	cur := e.st.Active
-	if cur != "" {
-		if _, ok := e.st.Accounts[cur]; !ok {
-			cur = ""
-		}
+	var cur *Account
+	if e.st.Active != "" {
+		cur = e.st.Accounts[e.st.Active]
 	}
-	if cur == "" {
-		ranked := e.rank(all, now, "")
-		if len(ranked) > 0 {
-			e.setActive(ranked[0], false, now, "switch", "Started with "+e.describeChoice(ranked[0], now))
-			if e.anyUnknown(all, now) {
+	if cur == nil {
+		if first := e.best(now, nil); first != nil {
+			e.setActive(first.ID, false, now, "switch", "Started with "+first.describe(now))
+			if e.anyUnknown(now) {
 				e.st.ProvisionalUntil = now.Add(provisionalWindow)
 			}
 		}
@@ -737,14 +859,14 @@ func (e *Engine) evaluateActive(now time.Time) {
 	}
 	if !e.st.ProvisionalUntil.IsZero() {
 		if !e.st.ActiveManual {
-			if ranked := e.rank(all, now, ""); len(ranked) > 0 && ranked[0] != cur && e.clearlyBetter(ranked[0], cur, now) {
+			if first := e.best(now, nil); first != nil && first != cur && e.clearlyBetter(first, cur, now) {
 				until := e.st.ProvisionalUntil
-				e.setActive(ranked[0], false, now, "switch", "Started with "+e.describeChoice(ranked[0], now)+" once more quota data arrived")
+				e.setActive(first.ID, false, now, "switch", "Started with "+first.describe(now)+" once more quota data arrived")
 				e.st.ProvisionalUntil = until
-				cur = ranked[0]
+				cur = first
 			}
 		}
-		if now.After(e.st.ProvisionalUntil) || !e.anyUnknown(all, now) {
+		if now.After(e.st.ProvisionalUntil) || !e.anyUnknown(now) {
 			e.st.ProvisionalUntil = time.Time{}
 			e.dirty = true
 		}
@@ -752,36 +874,32 @@ func (e *Engine) evaluateActive(now time.Time) {
 
 	emergency := ""
 	switch {
-	case e.settings.Role(cur) == RoleOff:
+	case cur.role == RoleOff:
 		emergency = "disabled for automatic routing"
 	case e.atLimit(cur, now):
 		emergency = "account usage limit reached"
-	case e.isBlocked(cur, now):
-		emergency = "quota exhausted"
-		if a := e.st.Accounts[cur]; a != nil && a.BlockReason != "" {
-			emergency = a.BlockReason
-		}
+	case cur.blocked(now):
+		emergency = firstSet(cur.BlockReason, "quota exhausted")
 	case !e.hostEnabled(cur, now):
 		emergency = "removed or disabled in the proxy"
-	case e.hostDownLong(cur, now):
+	case cur.hostDownLong(now):
 		emergency = "unavailable in the proxy for several minutes"
 	case e.low(cur, now):
-		r, _ := e.remaining(cur, now)
+		r, _ := cur.remaining(now)
 		emergency = fmt.Sprintf("%.0f%% remaining, below the %.0f%% threshold", r, e.settings.SwitchThresholdPercent)
 	}
 	if emergency != "" {
-		ranked := e.rank(all, now, cur)
-		if len(ranked) == 0 {
+		next := e.best(now, cur)
+		if next == nil {
 			return
 		}
-		next := ranked[0]
 		// Only trade a low-but-usable account for one that is actually better.
 		if e.usableAuto(cur, now) && e.low(next, now) {
-			if r1, _ := e.remaining(next, now); r1 <= e.mustRemaining(cur, now) {
+			if r1, _ := next.remaining(now); r1 <= cur.mustRemaining(now) {
 				return
 			}
 		}
-		e.setActive(next, false, now, "switch", fmt.Sprintf("Switched from %s to %s: %s", e.label(cur), e.describeChoice(next, now), emergency))
+		e.setActive(next.ID, false, now, "switch", fmt.Sprintf("Switched from %s to %s: %s", cur.label(), next.describe(now), emergency))
 		return
 	}
 
@@ -791,16 +909,12 @@ func (e *Engine) evaluateActive(now time.Time) {
 	if now.Sub(e.st.LastSwitch) < time.Duration(e.settings.MinDwellMinutes)*time.Minute {
 		return
 	}
-	ranked := e.rank(all, now, "")
-	if len(ranked) == 0 || ranked[0] == cur {
+	first := e.best(now, nil)
+	if first == nil || first == cur || !e.strong(first, now) {
 		return
 	}
-	best := ranked[0]
-	if !e.strong(best, now) {
-		return
-	}
-	if ok, why := e.preferredOver(best, cur, now); ok {
-		e.setActive(best, false, now, "switch", why)
+	if ok, why := e.preferredOver(first, cur, now); ok {
+		e.setActive(first.ID, false, now, "switch", why)
 	}
 }
 
@@ -826,30 +940,30 @@ func (e *Engine) setActive(id string, manual bool, now time.Time, kind, reason s
 // More quota left is not use-it-or-lose-it, so it only moves the account when
 // ranked first; lower down it just breaks ties. Only new and cache-cold
 // sessions follow the active account, so warm sessions keep their cache.
-func (e *Engine) preferredOver(best, cur string, now time.Time) (bool, string) {
-	rb, rc := e.roleRank(best), e.roleRank(cur)
+func (e *Engine) preferredOver(best, cur *Account, now time.Time) (bool, string) {
+	rb, rc := best.roleRank(), cur.roleRank()
 	if rb < rc {
-		return true, fmt.Sprintf("Switched back to %s: it recovered, and %s is a reserve account", e.describeChoice(best, now), e.label(cur))
+		return true, fmt.Sprintf("Switched back to %s: it recovered, and %s is a reserve account", best.describe(now), cur.label())
 	}
 	if rb > rc {
 		return false, ""
 	}
 	b, c := e.rankItem(best, now), e.rankItem(cur, now)
 	for i, crit := range e.settings.RankBy {
-		if rankTied(crit, b, c) {
+		if rankTied(crit, &b, &c) {
 			continue
 		}
-		if rankCompare(crit, b, c) > 0 {
+		if rankCompare(crit, &b, &c) > 0 {
 			return false, ""
 		}
 		switch crit {
 		case RankAccountOrder:
-			return true, fmt.Sprintf("Switched back to %s: it recovered and is above %s in your order", e.describeChoice(best, now), e.label(cur))
+			return true, fmt.Sprintf("Switched back to %s: it recovered and is above %s in your order", best.describe(now), cur.label())
 		case RankWeeklyReset:
 			if c.weekly.IsZero() {
 				return false, ""
 			}
-			return true, fmt.Sprintf("Switched to %s: its weekly quota resets sooner (%s), so it is used before it expires", e.describeChoice(best, now), b.weekly.Local().Format("Mon 3:04 PM"))
+			return true, fmt.Sprintf("Switched to %s: its weekly quota resets sooner (%s), so it is used before it expires", best.describe(now), b.weekly.Local().Format("Mon 3:04 PM"))
 		case RankFiveHourReset:
 			if b.window.Sub(now) < fiveHourMinRunway {
 				return false, ""
@@ -857,12 +971,12 @@ func (e *Engine) preferredOver(best, cur string, now time.Time) (bool, string) {
 			if !c.window.IsZero() && c.window.Sub(b.window) < fiveHourLead {
 				return false, ""
 			}
-			return true, fmt.Sprintf("Switched to %s: its 5-hour window resets sooner (%s), so its headroom is used before it expires", e.describeChoice(best, now), b.window.Local().Format("3:04 PM"))
+			return true, fmt.Sprintf("Switched to %s: its 5-hour window resets sooner (%s), so its headroom is used before it expires", best.describe(now), b.window.Local().Format("3:04 PM"))
 		case RankMostRemaining:
 			if i > 0 || b.rem-c.rem < e.settings.SwitchBackMarginPercent {
 				return false, ""
 			}
-			return true, fmt.Sprintf("Switched to %s: much more quota left than %s (%.0f%%)", e.describeChoice(best, now), e.label(cur), c.rem)
+			return true, fmt.Sprintf("Switched to %s: much more quota left than %s (%.0f%%)", best.describe(now), cur.label(), c.rem)
 		}
 		return false, ""
 	}
@@ -877,7 +991,10 @@ func (e *Engine) account(id string) *Account {
 	a := e.st.Accounts[id]
 	if a == nil {
 		a = &Account{ID: id, Label: labelFromID(id)}
+		e.applySettings(a)
 		e.st.Accounts[id] = a
+		at, _ := slices.BinarySearchFunc(e.accounts, a, compareIDs)
+		e.accounts = slices.Insert(e.accounts, at, a)
 		e.dirty = true
 	}
 	return a
@@ -887,29 +1004,36 @@ func (e *Engine) label(id string) string {
 	if id == "" {
 		return "—"
 	}
-	if a := e.st.Accounts[id]; a != nil && a.Label != "" {
-		return a.Label
+	if a := e.st.Accounts[id]; a != nil {
+		return a.label()
 	}
 	return labelFromID(id)
 }
 
-func (e *Engine) knownIDs() []string {
-	now := e.now()
-	ids := make([]string, 0, len(e.st.Accounts))
-	for id := range e.st.Accounts {
-		if e.present(id, now) {
-			ids = append(ids, id)
+func (a *Account) label() string {
+	if a.Label != "" {
+		return a.Label
+	}
+	return labelFromID(a.ID)
+}
+
+// known lists the accounts that still exist, sorted by ID.
+func (e *Engine) known(now time.Time) []*Account {
+	out := make([]*Account, 0, len(e.accounts))
+	for _, a := range e.accounts {
+		if e.present(a, now) {
+			out = append(out, a)
 		}
 	}
-	sort.Strings(ids)
-	return ids
+	return out
 }
+
+// The checks below accept nil, for an account the engine does not know.
 
 // present: the account still exists in the proxy. Auth-file accounts must
 // be in the latest roster; credentials that never appear in the roster (API
 // keys) count as present while recently offered as candidates.
-func (e *Engine) present(id string, now time.Time) bool {
-	a := e.st.Accounts[id]
+func (e *Engine) present(a *Account, now time.Time) bool {
 	if a == nil {
 		return false
 	}
@@ -927,15 +1051,13 @@ func (e *Engine) present(id string, now time.Time) bool {
 }
 
 // hostEnabled: present and not disabled in the proxy.
-func (e *Engine) hostEnabled(id string, now time.Time) bool {
-	a := e.st.Accounts[id]
-	return a != nil && e.present(id, now) && !a.hostDisabled
+func (e *Engine) hostEnabled(a *Account, now time.Time) bool {
+	return e.present(a, now) && !a.hostDisabled
 }
 
 // hostDownLong: the proxy has kept the account unavailable (cooldown) for
 // longer than the detour grace and has not offered it recently.
-func (e *Engine) hostDownLong(id string, now time.Time) bool {
-	a := e.st.Accounts[id]
+func (a *Account) hostDownLong(now time.Time) bool {
 	if a == nil || !a.hostUnavailable || a.unavailSince.IsZero() {
 		return false
 	}
@@ -945,26 +1067,18 @@ func (e *Engine) hostDownLong(id string, now time.Time) bool {
 	return now.Sub(a.unavailSince) >= detourGrace && now.Sub(a.lastSeen) >= time.Minute
 }
 
-// modelBlocked: the account hit a usage limit specific to the current model.
-func (e *Engine) modelBlocked(id string, now time.Time) bool {
-	a := e.st.Accounts[id]
-	if a == nil || e.pickModel == "" || len(a.ModelBlocks) == 0 {
-		return false
-	}
-	return a.ModelBlocks[e.pickModel].After(now)
+// modelBlocked: the account hit a usage limit specific to this model.
+func (a *Account) modelBlocked(model string, now time.Time) bool {
+	return a != nil && model != "" && len(a.ModelBlocks) > 0 && a.ModelBlocks[model].After(now)
 }
 
-func (e *Engine) isBlocked(id string, now time.Time) bool {
-	a := e.st.Accounts[id]
-	return a != nil && a.BlockedUntil.After(now)
+func (a *Account) blocked(now time.Time) bool { return a != nil && a.BlockedUntil.After(now) }
+
+func (e *Engine) hostOK(a *Account, now time.Time) bool {
+	return e.hostEnabled(a, now) && !a.hostDownLong(now)
 }
 
-func (e *Engine) hostOK(id string, now time.Time) bool {
-	return e.hostEnabled(id, now) && !e.hostDownLong(id, now)
-}
-
-func (e *Engine) remaining(id string, now time.Time) (float64, bool) {
-	a := e.st.Accounts[id]
+func (a *Account) remaining(now time.Time) (float64, bool) {
 	if a == nil {
 		return 0, false
 	}
@@ -972,28 +1086,28 @@ func (e *Engine) remaining(id string, now time.Time) (float64, bool) {
 }
 
 // mustRemaining treats unknown quota as full for comparisons.
-func (e *Engine) mustRemaining(id string, now time.Time) float64 {
-	if r, ok := e.remaining(id, now); ok {
+func (a *Account) mustRemaining(now time.Time) float64 {
+	if r, ok := a.remaining(now); ok {
 		return r
 	}
 	return 100
 }
 
-func (e *Engine) low(id string, now time.Time) bool {
-	r, ok := e.remaining(id, now)
+func (e *Engine) low(a *Account, now time.Time) bool {
+	r, ok := a.remaining(now)
 	return ok && r < e.settings.SwitchThresholdPercent
 }
 
 // strong: comfortably above the threshold (threshold + switch-back margin).
-func (e *Engine) strong(id string, now time.Time) bool {
-	r, ok := e.remaining(id, now)
+func (e *Engine) strong(a *Account, now time.Time) bool {
+	r, ok := a.remaining(now)
 	return ok && r >= e.settings.SwitchThresholdPercent+e.settings.SwitchBackMarginPercent
 }
 
 // anyUnknown reports whether a routable account has no quota data yet.
-func (e *Engine) anyUnknown(ids []string, now time.Time) bool {
-	for _, id := range ids {
-		if a := e.st.Accounts[id]; a != nil && e.usableAuto(id, now) && !a.Quota.Known() {
+func (e *Engine) anyUnknown(now time.Time) bool {
+	for _, a := range e.accounts {
+		if !a.Quota.Known() && e.usableAuto(a, now) {
 			return true
 		}
 	}
@@ -1004,13 +1118,11 @@ func (e *Engine) anyUnknown(ids []string, now time.Time) bool {
 func (e *Engine) AtLimit(id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.atLimit(id, e.now())
+	return e.atLimit(e.st.Accounts[id], e.now())
 }
 
-func (e *Engine) atLimit(id string, now time.Time) bool {
-	limit, ok := e.settings.AccountLimits[id]
-	a := e.st.Accounts[id]
-	if !ok || a == nil || a.Quota == nil {
+func (e *Engine) atLimit(a *Account, now time.Time) bool {
+	if a == nil || a.Quota == nil {
 		return false
 	}
 	reached := func(w *Window, floor int) bool {
@@ -1020,35 +1132,32 @@ func (e *Engine) atLimit(id string, now time.Time) bool {
 		remaining, _ := w.Remaining(now)
 		return remaining <= float64(floor)
 	}
-	return reached(a.Quota.Short, limit.Short) || reached(a.Quota.Long, limit.Long)
+	return reached(a.Quota.Short, a.limit.Short) || reached(a.Quota.Long, a.limit.Long)
 }
 
-func (e *Engine) usableAuto(id string, now time.Time) bool {
-	return e.settings.Role(id) != RoleOff && !e.atLimit(id, now) && !e.isBlocked(id, now) && e.hostOK(id, now)
+// usableAuto: automatic routing may choose the account. It is always present.
+func (e *Engine) usableAuto(a *Account, now time.Time) bool {
+	return a != nil && a.role != RoleOff && !e.atLimit(a, now) && !a.blocked(now) && e.hostOK(a, now)
 }
 
-func (e *Engine) roleRank(id string) int {
-	if e.settings.Role(id) == RoleReserve {
+func (a *Account) roleRank() int {
+	if a.role == RoleReserve {
 		return 1
 	}
 	return 0
 }
 
-func (e *Engine) longReset(id string, now time.Time) time.Time {
-	a := e.st.Accounts[id]
-	if a == nil || a.Quota == nil || a.Quota.Long == nil {
+func (a *Account) longReset(now time.Time) time.Time {
+	if a.Quota == nil || a.Quota.Long == nil || !a.Quota.Long.ResetAt.After(now) {
 		return time.Time{}
 	}
-	if a.Quota.Long.ResetAt.After(now) {
-		return a.Quota.Long.ResetAt
-	}
-	return time.Time{}
+	return a.Quota.Long.ResetAt
 }
 
 // windowReset is when the account's running 5-hour window resets, or zero if
 // no window is running (an idle window loses nothing while it waits).
-func (e *Engine) windowReset(id string, now time.Time) time.Time {
-	if st, at := e.windowState(id, now); st == WindowRunning {
+func (a *Account) windowReset(now time.Time) time.Time {
+	if st, at := a.windowState(now); st == WindowRunning {
 		return at
 	}
 	return time.Time{}
@@ -1056,18 +1165,15 @@ func (e *Engine) windowReset(id string, now time.Time) time.Time {
 
 // rankItem is what the ranking criteria compare.
 type rankItem struct {
-	id     string
-	tier   int
-	order  int
-	rem    float64
-	weekly time.Time // weekly reset; zero if unknown
-	window time.Time // running 5-hour window's reset; zero if none is running
-	label  string
+	account *Account
+	tier    int
+	rem     float64
+	weekly  time.Time // weekly reset; zero if unknown
+	window  time.Time // running 5-hour window's reset; zero if none is running
 }
 
-func (e *Engine) rankItem(id string, now time.Time) rankItem {
-	return rankItem{id: id, tier: e.tier(id, now), order: e.settings.OrderIndex(id), rem: e.mustRemaining(id, now),
-		weekly: e.longReset(id, now), window: e.windowReset(id, now), label: e.label(id)}
+func (e *Engine) rankItem(a *Account, now time.Time) rankItem {
+	return rankItem{account: a, tier: e.tier(a, now), rem: a.mustRemaining(now), weekly: a.longReset(now), window: a.windowReset(now)}
 }
 
 // soonerFirst orders known times before unknown (zero) ones, earlier first.
@@ -1084,10 +1190,10 @@ func soonerFirst(a, b time.Time) int {
 }
 
 // rankCompare orders two accounts on one criterion: negative if a is better.
-func rankCompare(crit string, a, b rankItem) int {
+func rankCompare(crit string, a, b *rankItem) int {
 	switch crit {
 	case RankAccountOrder:
-		return a.order - b.order
+		return a.account.order - b.account.order
 	case RankWeeklyReset:
 		return soonerFirst(a.weekly, b.weekly)
 	case RankFiveHourReset:
@@ -1106,7 +1212,7 @@ func rankCompare(crit string, a, b rankItem) int {
 // rankTied reports whether two accounts count as equal on a criterion, so the
 // next criterion decides: weekly resets within a day, quota within a few
 // points, or neither 5-hour window running.
-func rankTied(crit string, a, b rankItem) bool {
+func rankTied(crit string, a, b *rankItem) bool {
 	switch crit {
 	case RankWeeklyReset:
 		if a.weekly.IsZero() || b.weekly.IsZero() {
@@ -1119,61 +1225,79 @@ func rankTied(crit string, a, b rankItem) bool {
 	return rankCompare(crit, a, b) == 0
 }
 
+// best is the first account of the ranking, or nil if none is usable.
+func (e *Engine) best(now time.Time, exclude *Account) *Account {
+	if items := e.rank(now, exclude, nil); len(items) > 0 {
+		return items[0].account
+	}
+	return nil
+}
+
 // rank orders usable accounts from best to worst. Tiers keep healthy accounts
 // ahead of thin or low ones, normal ahead of reserve; the user's criteria
-// (rank_by) order accounts within a tier. Unusable accounts are excluded.
-func (e *Engine) rank(ids []string, now time.Time, exclude string) []string {
-	items := make([]rankItem, 0, len(ids))
-	for _, id := range ids {
-		if id == exclude || !e.usableAuto(id, now) {
-			continue
+// (rank_by) order accounts within a tier. Unusable accounts are excluded, and
+// those include does not accept. The result is only valid until the next call.
+func (e *Engine) rank(now time.Time, exclude *Account, include func(*Account) bool) []rankItem {
+	items := e.ranking[:0]
+	for _, a := range e.accounts {
+		if a != exclude && (include == nil || include(a)) && e.usableAuto(a, now) {
+			items = append(items, e.rankItem(a, now))
 		}
-		items = append(items, e.rankItem(id, now))
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		if items[i].tier != items[j].tier {
-			return items[i].tier < items[j].tier
+	e.ranking = items
+	if len(items) < 2 {
+		return items
+	}
+	sortRun(items, func(a, b *rankItem) int {
+		if a.tier != b.tier {
+			return a.tier - b.tier
 		}
-		return items[i].label < items[j].label
+		return strings.Compare(a.account.label(), b.account.label())
 	})
-	// Sort each run of tied accounts by the next criterion. A run is anchored
-	// at its best member, so "within a day" never chains across a week.
-	var refine func(run []rankItem, k int)
-	refine = func(run []rankItem, k int) {
-		if len(run) < 2 || k >= len(e.settings.RankBy) {
-			return
-		}
-		crit := e.settings.RankBy[k]
-		sort.SliceStable(run, func(i, j int) bool { return rankCompare(crit, run[i], run[j]) < 0 })
-		for start := 0; start < len(run); {
-			end := start + 1
-			for end < len(run) && rankTied(crit, run[start], run[end]) {
-				end++
-			}
-			refine(run[start:end], k+1)
-			start = end
-		}
-	}
 	for start := 0; start < len(items); {
 		end := start + 1
 		for end < len(items) && items[end].tier == items[start].tier {
 			end++
 		}
-		refine(items[start:end], 0)
+		refine(items[start:end], e.settings.RankBy)
 		start = end
 	}
-	out := make([]string, len(items))
-	for i, it := range items {
-		out[i] = it.id
+	return items
+}
+
+// refine sorts accounts by the first criterion, and each run of tied accounts by
+// the next one. A run is anchored at its best member, so "within a day" never
+// chains across a week.
+func refine(run []rankItem, by []string) {
+	if len(run) < 2 || len(by) == 0 {
+		return
 	}
-	return out
+	sortRun(run, func(a, b *rankItem) int { return rankCompare(by[0], a, b) })
+	for start := 0; start < len(run); {
+		end := start + 1
+		for end < len(run) && rankTied(by[0], &run[start], &run[end]) {
+			end++
+		}
+		refine(run[start:end], by[1:])
+		start = end
+	}
+}
+
+// sortRun is a stable insertion sort. A pool has a handful of accounts, usually
+// in order already.
+func sortRun(run []rankItem, compare func(a, b *rankItem) int) {
+	for i := 1; i < len(run); i++ {
+		for j := i; j > 0 && compare(&run[j], &run[j-1]) < 0; j-- {
+			run[j], run[j-1] = run[j-1], run[j]
+		}
+	}
 }
 
 // tier orders accounts for ranking: healthy normal accounts (strong, then
 // unknown, then thin) before any reserve account, and any account above the
 // threshold before low ones.
-func (e *Engine) tier(id string, now time.Time) int {
-	r, known := e.remaining(id, now)
+func (e *Engine) tier(a *Account, now time.Time) int {
+	r, known := a.remaining(now)
 	health := 0
 	switch {
 	case known && r >= e.settings.SwitchThresholdPercent+e.settings.SwitchBackMarginPercent:
@@ -1183,14 +1307,14 @@ func (e *Engine) tier(id string, now time.Time) int {
 	case r >= e.settings.SwitchThresholdPercent:
 		health = 2
 	default:
-		return 8 + e.roleRank(id)
+		return 8 + a.roleRank()
 	}
-	return health + 3*e.roleRank(id)
+	return health + 3*a.roleRank()
 }
 
 // clearlyBetter guards provisional re-ranking against flapping: a better
 // tier, or a clear win on the user's ranking.
-func (e *Engine) clearlyBetter(b, c string, now time.Time) bool {
+func (e *Engine) clearlyBetter(b, c *Account, now time.Time) bool {
 	if tb, tc := e.tier(b, now), e.tier(c, now); tb != tc {
 		return tb < tc
 	}
@@ -1198,17 +1322,17 @@ func (e *Engine) clearlyBetter(b, c string, now time.Time) bool {
 	return ok
 }
 
-func (e *Engine) describeChoice(id string, now time.Time) string {
-	r, ok := e.remaining(id, now)
+func (a *Account) describe(now time.Time) string {
+	r, ok := a.remaining(now)
 	if !ok {
-		return e.label(id) + " (quota not yet observed)"
+		return a.label() + " (quota not yet observed)"
 	}
-	return fmt.Sprintf("%s (%.0f%% left)", e.label(id), r)
+	return fmt.Sprintf("%s (%.0f%% left)", a.label(), r)
 }
 
 // quotaSummary renders "62% left" or "quota not yet observed".
-func (e *Engine) quotaSummary(id string, now time.Time) string {
-	if r, ok := e.remaining(id, now); ok {
+func (a *Account) quotaSummary(now time.Time) string {
+	if r, ok := a.remaining(now); ok {
 		return fmt.Sprintf("%.0f%% left", r)
 	}
 	return "quota not yet observed"
@@ -1273,29 +1397,35 @@ func (e *Engine) ObserveAccounts(list []HostAccount) {
 	}
 }
 
+// observedAt is when a response's quota headers were true: the moment the response
+// started, which can be well before an (async) usage record arrives.
+func observedAt(at, now time.Time) time.Time {
+	if at.IsZero() || at.After(now) || now.Sub(at) > 6*time.Hour {
+		return now
+	}
+	return at
+}
+
 // ObserveUsage ingests a completed request: quota headers, quota failures and
-// auth failures. Called asynchronously by the proxy's usage queue.
-func (e *Engine) ObserveUsage(o UsageObservation) {
+// auth failures. Called asynchronously by the proxy's usage queue. It returns the
+// account's latest quota, or false if none is known.
+func (e *Engine) ObserveUsage(o UsageObservation) (Quota, bool) {
 	if o.AuthID == "" {
-		return
+		return Quota{}, false
 	}
 	if o.Provider != "" && !strings.EqualFold(o.Provider, e.provider) {
-		return
+		return Quota{}, false
 	}
+	at := observedAt(o.At, e.now())
+	q, hasQuota := e.parseHeaders(o.Headers, at)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
-	// Quota headers describe the moment the upstream response started, which
-	// can be well before the (async) usage record arrives.
-	at := o.At
-	if at.IsZero() || at.After(now) || now.Sub(at) > 6*time.Hour {
-		at = now
-	}
 	a := e.account(o.AuthID)
 	if !o.Failed && at.After(a.LastUsed) {
 		a.LastUsed = at
 	}
-	if q, ok := e.parseHeaders(o.Headers, at); ok {
+	if hasQuota {
 		if o.LimitRejected {
 			q.LimitReached = true
 		}
@@ -1337,31 +1467,31 @@ func (e *Engine) ObserveUsage(o UsageObservation) {
 	}
 	e.noteHealth(a, now)
 	e.evaluateActive(now)
+	return a.latest()
 }
 
 // ObserveHeaders ingests rate-limit headers as soon as an upstream response
 // begins (TTFT) or a websocket quota event arrives, without waiting for the
 // full stream to complete. It only updates quota state so concurrent requests
 // can switch accounts before hitting 429; LastUsed, WindowUntil and request
-// failures remain owned by ObserveUsage.
-func (e *Engine) ObserveHeaders(id string, headers map[string][]string, at time.Time) {
-	if id == "" || len(headers) == 0 {
-		return
+// failures remain owned by ObserveUsage. It returns the account's latest quota,
+// or false if none is known.
+func (e *Engine) ObserveHeaders(id string, headers map[string][]string, at time.Time) (Quota, bool) {
+	if id == "" {
+		return Quota{}, false
+	}
+	q, ok := e.parseHeaders(headers, observedAt(at, e.now()))
+	if !ok {
+		return e.QuotaOf(id)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
-	if at.IsZero() || at.After(now) || now.Sub(at) > 6*time.Hour {
-		at = now
-	}
-	q, ok := e.parseHeaders(headers, at)
-	if !ok {
-		return
-	}
 	a := e.account(id)
 	e.mergeQuota(a, q, now)
 	e.noteHealth(a, now)
 	e.evaluateActive(now)
+	return a.latest()
 }
 
 // ApplyPolledQuota stores a snapshot fetched from the provider's usage endpoint.
@@ -1439,7 +1569,7 @@ func (e *Engine) block(a *Account, until time.Time, reason string, now time.Time
 
 // noteHealth logs one history entry per down/up transition of an account.
 func (e *Engine) noteHealth(a *Account, now time.Time) {
-	down := a.BlockedUntil.After(now) || e.low(a.ID, now)
+	down := a.BlockedUntil.After(now) || e.low(a, now)
 	if down == a.Down {
 		return
 	}
@@ -1452,9 +1582,9 @@ func (e *Engine) noteHealth(a *Account, now time.Time) {
 		} else if r, ok := a.Quota.MinRemaining(now); ok {
 			detail = fmt.Sprintf("%.0f%% remaining", r)
 		}
-		e.addHistory("exhausted", a.ID, "", fmt.Sprintf("%s is down: %s", e.label(a.ID), detail))
+		e.addHistory("exhausted", a.ID, "", fmt.Sprintf("%s is down: %s", a.label(), detail))
 	} else {
-		e.addHistory("recovered", "", a.ID, fmt.Sprintf("%s recovered: %s", e.label(a.ID), e.quotaSummary(a.ID, now)))
+		e.addHistory("recovered", "", a.ID, fmt.Sprintf("%s recovered: %s", a.label(), a.quotaSummary(now)))
 	}
 }
 
@@ -1465,7 +1595,7 @@ func (e *Engine) Tick() {
 	defer e.mu.Unlock()
 	now := e.now()
 	e.expirePause(now)
-	for _, a := range e.st.Accounts {
+	for _, a := range e.accounts {
 		if !a.BlockedUntil.IsZero() && !a.BlockedUntil.After(now) {
 			a.BlockedUntil = time.Time{}
 			a.BlockReason = ""
@@ -1489,7 +1619,10 @@ func (e *Engine) Tick() {
 				e.dirty = true
 			}
 		}
+		step := 0
 		for k, l := range e.st.Links {
+			e.letRequestsIn(step)
+			step++
 			if now.Sub(l.Seen) > familyTTL {
 				delete(e.st.Links, k)
 				e.dirty = true
@@ -1542,8 +1675,7 @@ func (e *Engine) PollTargets() []PollTarget {
 	now := e.now()
 	interval := time.Duration(e.settings.QuotaPollMinutes) * time.Minute
 	var out []PollTarget
-	for _, id := range e.knownIDs() {
-		a := e.st.Accounts[id]
+	for _, a := range e.known(now) {
 		if a.authIndex == "" || !a.inRoster || a.hostDisabled {
 			continue
 		}
@@ -1563,7 +1695,7 @@ func (e *Engine) PollTargets() []PollTarget {
 			}
 		}
 		if due {
-			out = append(out, PollTarget{ID: id, AuthIndex: a.authIndex})
+			out = append(out, PollTarget{ID: a.ID, AuthIndex: a.authIndex})
 		}
 	}
 	return out
@@ -1599,10 +1731,10 @@ func (e *Engine) SetAuto() {
 	e.addHistory("manual", pinned, "", "Automatic routing resumed")
 	// Keep the previously pinned account as the current account (no forced
 	// switch, so its warm sessions keep their cache) unless it needs to change.
-	if pinned != "" && e.usableAuto(pinned, now) {
+	if a := e.st.Accounts[pinned]; pinned != "" && e.usableAuto(a, now) {
 		e.st.Active = pinned
 		e.st.ActiveManual = false
-		e.st.ActiveReason = "Kept after leaving manual mode: " + e.describeChoice(pinned, now)
+		e.st.ActiveReason = "Kept after leaving manual mode: " + a.describe(now)
 		e.st.ActiveSince = now
 		e.st.LastSwitch = now
 	}
@@ -1720,15 +1852,6 @@ func metaString(m map[string]any, key string) string {
 	return ""
 }
 
-func keys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
@@ -1779,15 +1902,20 @@ func (e *Engine) parseFailure(status int, body string, now time.Time) (QuotaErro
 	return ParseQuotaError(status, body, now)
 }
 
-// QuotaOf returns a copy of an account's latest quota, or false if none is known.
+// QuotaOf returns an account's latest quota, or false if none is known.
 func (e *Engine) QuotaOf(id string) (Quota, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	a := e.st.Accounts[id]
+	return e.st.Accounts[id].latest()
+}
+
+// latest is the account's quota for use outside the lock. New readings replace a
+// quota's windows and never change them, so sharing them is safe.
+func (a *Account) latest() (Quota, bool) {
 	if a == nil || a.Quota == nil {
 		return Quota{}, false
 	}
-	return a.Quota.clone(), true
+	return *a.Quota, true
 }
 
 // QuotaAvailable reports whether the account's latest quota shows room left
@@ -1813,5 +1941,10 @@ func (e *Engine) QuotaAvailable(id string) bool {
 func (e *Engine) AccountIDs() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.knownIDs()
+	known := e.known(e.now())
+	ids := make([]string, len(known))
+	for i, a := range known {
+		ids[i] = a.ID
+	}
+	return ids
 }

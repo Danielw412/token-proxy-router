@@ -33,7 +33,7 @@ type Pool struct {
 
 	provider string
 	host     Host
-	observe  func(provider, id string)
+	observe  func(provider, id string, q engine.Quota, known bool)
 	// persist is off in tests that have no data folder.
 	persist bool
 
@@ -53,7 +53,7 @@ type Pool struct {
 }
 
 // newPool creates a pool and restores its saved settings and state.
-func newPool(provider string, host Host, observe func(provider, id string), clock func() time.Time) *Pool {
+func newPool(provider string, host Host, observe func(provider, id string, q engine.Quota, known bool), clock func() time.Time) *Pool {
 	settings, warnings := loadSettings(provider)
 	p := &Pool{
 		Engine:    engine.NewForProvider(provider, settings, warnings, clock),
@@ -150,12 +150,10 @@ func (p *Pool) RequestPoll() {
 
 // Flush saves state if it changed.
 func (p *Pool) Flush() {
-	st, dirty := p.Engine.Export()
-	if !dirty || !p.persist {
+	if !p.persist {
 		return
 	}
-	if err := engine.SaveState(engineStatePath(p.provider), st); err != nil {
-		p.Engine.MarkDirty()
+	if _, err := p.Engine.Save(engineStatePath(p.provider)); err != nil {
 		p.setErr(fmt.Sprintf("save state: %v", err))
 	}
 }
@@ -250,7 +248,8 @@ func (p *Pool) refreshQuota(ctx context.Context, id, authIndex string) {
 	}
 	p.releaseCooldown(ctx, id)
 	if p.observe != nil {
-		p.observe(p.provider, id)
+		q, known := p.Engine.QuotaOf(id)
+		p.observe(p.provider, id, q, known)
 	}
 }
 
@@ -273,8 +272,11 @@ func (p *Pool) releaseCooldown(ctx context.Context, id string) {
 	}
 }
 
-func (p *Pool) logEvents() {
-	for _, ev := range p.Engine.DrainEvents() {
+// logEvents logs the routing events since the last call and returns their number.
+func (p *Pool) logEvents() int {
+	events := p.Engine.DrainEvents()
+	for _, ev := range events {
 		log.WithFields(log.Fields{"provider": p.provider, "kind": ev.Kind, "from": ev.From, "to": ev.To}).Info("router: " + ev.Reason)
 	}
+	return len(events)
 }

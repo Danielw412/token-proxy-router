@@ -62,14 +62,18 @@ func (p *Pool) runDueStarts(ctx context.Context) {
 	if !settings.Enabled {
 		return
 	}
-	for _, plan := range p.Engine.DueStarts() {
+	due := p.Engine.DueStarts()
+	for _, plan := range due {
 		if ctx.Err() != nil {
 			return
 		}
 		p.Engine.RecordStart(p.startWindow(ctx, plan))
 	}
-	p.logEvents()
-	p.Flush()
+	// Every start and missed start is in the history. Otherwise the maintenance loop
+	// saves soon enough, and this loop need not write the whole state too.
+	if p.logEvents() > 0 || len(due) > 0 {
+		p.Flush()
+	}
 }
 
 // startWindow sends one tiny request to start an account's 5-hour window, unless

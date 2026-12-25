@@ -29,7 +29,7 @@ import (
 const usagePluginName = "tpr-router"
 
 // Observer is told an account's quota changed. It runs on the usage or polling
-// goroutine, so it must return quickly.
+// goroutine, so it must return quickly, and it must not change the quota's windows.
 type Observer func(provider, id string, q engine.Quota)
 
 // Router implements coreauth.PluginScheduler, coreauth.SchedulerFront and
@@ -116,21 +116,14 @@ func (r *Router) AddObserver(fn Observer) {
 	r.observers = append(r.observers, fn)
 }
 
-func (r *Router) notifyObservers(provider, id string) {
+// notifyObservers passes on an account's latest quota, if one is known.
+func (r *Router) notifyObservers(provider, id string, q engine.Quota, known bool) {
+	if !known {
+		return
+	}
 	r.observersMu.RLock()
 	observers := r.observers
 	r.observersMu.RUnlock()
-	if len(observers) == 0 {
-		return
-	}
-	pool := r.pools[provider]
-	if pool == nil {
-		return
-	}
-	q, ok := pool.Engine.QuotaOf(id)
-	if !ok {
-		return
-	}
 	for _, fn := range observers {
 		fn(provider, id, q)
 	}
@@ -177,12 +170,12 @@ func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickReques
 	if pool == nil {
 		return r.delegate(ctx, req)
 	}
-	settings, _ := pool.Engine.Settings()
-	if !settings.Enabled {
+	if !pool.Engine.Enabled() {
 		return r.delegate(ctx, req)
 	}
-	cands := make([]engine.Candidate, 0, len(req.Candidates))
-	for _, c := range req.Candidates {
+	cands := make([]engine.Candidate, 0, 16)
+	for i := range req.Candidates {
+		c := &req.Candidates[i]
 		cands = append(cands, engine.Candidate{ID: c.ID, Provider: c.Provider, Priority: c.Priority, Status: c.Status})
 	}
 	pick := engine.PickRequest{
@@ -218,12 +211,11 @@ func (r *Router) poolFor(req pluginapi.SchedulerPickRequest) *Pool {
 	if r.stopped.Load() || len(req.Candidates) == 0 {
 		return nil
 	}
-	provider := ""
-	for _, c := range req.Candidates {
-		p := strings.ToLower(strings.TrimSpace(c.Provider))
-		if provider == "" {
-			provider = p
-		} else if p != provider {
+	first := req.Candidates[0].Provider
+	provider := strings.ToLower(strings.TrimSpace(first))
+	for i := range req.Candidates {
+		p := req.Candidates[i].Provider
+		if p != first && strings.ToLower(strings.TrimSpace(p)) != provider {
 			return nil
 		}
 	}
@@ -300,8 +292,8 @@ func (r *Router) HandleUsage(_ context.Context, rec usage.Record) {
 	if pool.provider == engine.ProviderClaude {
 		obs.LimitRejected = claudeRejected(rec.ResponseHeaders)
 	}
-	pool.Engine.ObserveUsage(obs)
-	r.notifyObservers(pool.provider, rec.AuthID)
+	q, known := pool.Engine.ObserveUsage(obs)
+	r.notifyObservers(pool.provider, rec.AuthID, q, known)
 }
 
 // ObserveHeaders updates quota from response headers as soon as they arrive
@@ -320,8 +312,8 @@ func (r *Router) ObserveHeaders(provider, authID string, headers http.Header) {
 	if pool == nil {
 		return
 	}
-	pool.Engine.ObserveHeaders(authID, map[string][]string(headers), time.Now())
-	r.notifyObservers(pool.provider, authID)
+	q, known := pool.Engine.ObserveHeaders(authID, map[string][]string(headers), time.Now())
+	r.notifyObservers(pool.provider, authID, q, known)
 }
 
 // claudeRejected reuses the executor's reading of Anthropic's headers, so an

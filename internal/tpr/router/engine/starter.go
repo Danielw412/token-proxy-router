@@ -93,11 +93,10 @@ var (
 func (e *Engine) WindowState(id string) (string, time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.windowState(id, e.now())
+	return e.st.Accounts[id].windowState(e.now())
 }
 
-func (e *Engine) windowState(id string, now time.Time) (string, time.Time) {
-	a := e.st.Accounts[id]
+func (a *Account) windowState(now time.Time) (string, time.Time) {
 	if a == nil {
 		return WindowUnknown, time.Time{}
 	}
@@ -147,19 +146,19 @@ func windowLength(w *Window) time.Duration {
 
 // startOrder lists accounts for "all accounts" actions: the current account
 // first, then the routing order, then by name.
-func (e *Engine) startOrder() []string {
-	ids := e.knownIDs()
-	sort.SliceStable(ids, func(i, j int) bool {
-		a, b := ids[i], ids[j]
-		if (a == e.st.Active) != (b == e.st.Active) {
-			return a == e.st.Active
+func (e *Engine) startOrder(now time.Time) []*Account {
+	accounts := e.known(now)
+	sort.SliceStable(accounts, func(i, j int) bool {
+		a, b := accounts[i], accounts[j]
+		if (a.ID == e.st.Active) != (b.ID == e.st.Active) {
+			return a.ID == e.st.Active
 		}
-		if oa, ob := e.settings.OrderIndex(a), e.settings.OrderIndex(b); oa != ob {
-			return oa < ob
+		if a.order != b.order {
+			return a.order < b.order
 		}
-		return e.label(a) < e.label(b)
+		return a.label() < b.label()
 	})
-	return ids
+	return accounts
 }
 
 // PlanStarts schedules window starts for one account (account != "") or for
@@ -174,12 +173,14 @@ func (e *Engine) PlanStarts(account string, delay, stagger time.Duration) ([]Sta
 	now := e.now()
 	var ids []string
 	if account != "" {
-		if !e.present(account, now) {
+		if !e.present(e.st.Accounts[account], now) {
 			return nil, ErrUnknownAccount
 		}
 		ids = []string{account}
 	} else {
-		ids = e.startOrder()
+		for _, a := range e.startOrder(now) {
+			ids = append(ids, a.ID)
+		}
 	}
 	source := SourceNow
 	switch {
@@ -220,7 +221,7 @@ func (e *Engine) PlanManual(account string, at time.Time, daily bool) (StartPlan
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.now()
-	if !e.present(account, now) {
+	if !e.present(e.st.Accounts[account], now) {
 		return StartPlan{}, ErrUnknownAccount
 	}
 	if at.Before(now.Add(-time.Minute)) || at.After(now.Add(8*24*time.Hour)) {
@@ -307,16 +308,15 @@ func (e *Engine) DueStarts() []StartPlan {
 		for _, p := range due {
 			planned[p.Account] = true
 		}
-		for _, id := range e.startOrder() {
-			if at, ok := autos[id]; ok && !at.After(now) && !planned[id] {
+		for _, a := range e.startOrder(now) {
+			if at, ok := autos[a.ID]; ok && !at.After(now) && !planned[a.ID] {
 				// Hold off the next try now, so nothing can send twice.
-				a := e.st.Accounts[id]
 				a.autoRetryAt = now.Add(autoStartRetry)
 				if staggered {
 					// The next slot counts from this start while it is in flight.
 					a.staggerSent = now
 				}
-				due = append(due, StartPlan{ID: e.planID(len(due)), Account: id, At: now, Source: SourceAuto})
+				due = append(due, StartPlan{ID: e.planID(len(due)), Account: a.ID, At: now, Source: SourceAuto})
 			}
 		}
 	}
@@ -349,11 +349,11 @@ func (e *Engine) autoStarts(now time.Time) (map[string]time.Time, bool) {
 	if !e.settings.AutoStartWindows {
 		return nil, false
 	}
-	order := e.startOrder()
+	order := e.startOrder(now)
 	autos := make(map[string]time.Time, len(order))
-	for _, id := range order {
-		if at, ok := e.autoStartAt(id, now); ok {
-			autos[id] = at
+	for _, a := range order {
+		if at, ok := e.autoStartAt(a, now); ok {
+			autos[a.ID] = at
 		}
 	}
 	if !e.settings.StaggerWindows || len(autos) == 0 {
@@ -371,22 +371,21 @@ func (e *Engine) autoStarts(now time.Time) (map[string]time.Time, bool) {
 // auto-start looks after, including one waiting out a 5-hour limit (its turn
 // comes back when the window resets), but not one out of its weekly quota,
 // Off, unavailable or with a window it can't read.
-func (e *Engine) staggerMembers(now time.Time) []string {
-	var ids []string
-	for _, id := range e.startOrder() {
-		a := e.st.Accounts[id]
-		if a == nil || a.authIndex == "" || e.settings.Role(id) == RoleOff || e.atLimit(id, now) || !e.hostOK(id, now) {
+func (e *Engine) staggerMembers(now time.Time) []*Account {
+	var members []*Account
+	for _, a := range e.startOrder(now) {
+		if a.authIndex == "" || a.role == RoleOff || e.atLimit(a, now) || !e.hostOK(a, now) {
 			continue
 		}
 		if a.BlockedUntil.After(now.Add(shortWindow)) || weeklyOut(a, now) {
 			continue
 		}
-		if state, _ := e.windowState(id, now); state == WindowUnknown {
+		if state, _ := a.windowState(now); state == WindowUnknown {
 			continue
 		}
-		ids = append(ids, id)
+		members = append(members, a)
 	}
-	return ids
+	return members
 }
 
 // staggerInterval is the time between staggered starts: 5 hours divided by
@@ -404,24 +403,23 @@ func staggerInterval(members int) time.Duration {
 // windows became free (then the start order), each no earlier than auto-start
 // would start it anyway. Windows that started together spread out over one
 // cycle, and a window a request started early moves the slots after it.
-func (e *Engine) staggerStarts(order []string, ready map[string]time.Time, members []string, now time.Time) map[string]time.Time {
+func (e *Engine) staggerStarts(order []*Account, ready map[string]time.Time, members []*Account, now time.Time) map[string]time.Time {
 	interval := staggerInterval(len(members))
 	var last time.Time
-	for _, id := range members {
-		a := e.st.Accounts[id]
+	for _, a := range members {
 		if a.staggerSent.After(last) {
 			last = a.staggerSent
 		}
-		if state, reset := e.windowState(id, now); state == WindowRunning {
+		if state, reset := a.windowState(now); state == WindowRunning {
 			if start := reset.Add(-shortLength(a)); start.After(last) && !start.After(now) {
 				last = start
 			}
 		}
 	}
 	queue := make([]string, 0, len(ready))
-	for _, id := range order {
-		if _, ok := ready[id]; ok {
-			queue = append(queue, id)
+	for _, a := range order {
+		if _, ok := ready[a.ID]; ok {
+			queue = append(queue, a.ID)
 		}
 	}
 	sort.SliceStable(queue, func(i, j int) bool { return ready[queue[i]].Before(ready[queue[j]]) })
@@ -488,16 +486,15 @@ func shortLength(a *Account) time.Duration {
 // or out of weekly quota; quota it can't read before sending (API keys); a
 // window whose state is unknown; and an account with a scheduled start due
 // before that window would end, so your own start times still decide.
-func (e *Engine) autoStartAt(id string, now time.Time) (time.Time, bool) {
-	a := e.st.Accounts[id]
-	if a == nil || a.authIndex == "" || !e.usableAuto(id, now) {
+func (e *Engine) autoStartAt(a *Account, now time.Time) (time.Time, bool) {
+	if a.authIndex == "" || !e.usableAuto(a, now) {
 		return time.Time{}, false
 	}
 	if weeklyOut(a, now) {
 		return time.Time{}, false
 	}
 	var ended time.Time
-	switch state, reset := e.windowState(id, now); state {
+	switch state, reset := a.windowState(now); state {
 	case WindowRunning:
 		ended = reset
 	case WindowIdle:
@@ -513,7 +510,7 @@ func (e *Engine) autoStartAt(id string, now time.Time) (time.Time, bool) {
 	if from.Before(now) {
 		from = now
 	}
-	if e.plannedBefore(id, from.Add(shortWindow)) {
+	if e.plannedBefore(a.ID, from.Add(shortWindow)) {
 		return time.Time{}, false
 	}
 	return at, true
@@ -539,7 +536,7 @@ func (e *Engine) StartTarget(id string) (authIndex string, ok bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	a := e.st.Accounts[id]
-	if a == nil || !e.present(id, e.now()) {
+	if !e.present(a, e.now()) {
 		return "", false
 	}
 	return a.authIndex, true

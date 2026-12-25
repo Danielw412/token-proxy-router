@@ -8,6 +8,7 @@ provider pool (`codex`, `claude`). User-facing behaviour is in
 | Path | What it is |
 | --- | --- |
 | `engine/` | All routing policy. Pure: no I/O, no goroutines, time injected. Its tests are the plugin's, ported. |
+| `engine/difftest/` | Tests only: a copy of the engine from before it was optimized, driven with the same random sequences as the real one. A deliberate change of a routing rule has to be made in both. |
 | `router.go` | `PickAuth` (the scheduler) and `HandleUsage` (the usage plugin). Recovers every panic to not-handled. |
 | `pool.go` | One pool's background work: roster, polling, persistence. |
 | `hold.go` | Waits for a pause or slow down, outside the engine lock. |
@@ -22,7 +23,12 @@ provider pool (`codex`, `claude`). User-facing behaviour is in
   returns not-handled, so upstream selection decides. Rejections are only for explicit
   user choices: a strict pin, every account Off or at a configured usage limit, a pause past its limit.
 - **`Engine.Pick` runs on every request under one mutex.** In-memory work only: no I/O,
-  logging or calls out. The only deliberate wait is `Pool.Hold`, outside the lock.
+  logging or calls out. What depends only on the request, such as reading its headers,
+  happens before the lock, and saving works on a copy. The only deliberate wait is
+  `Pool.Hold`, outside the lock.
+- **What the settings say about an account is copied into it** by `Engine.applySettings`,
+  whenever the settings change or an account is added. Nothing that depends on the time is
+  cached: a reset, a block or the minimum dwell takes effect at the next pick.
 - **Tokens stay in the executors.** `managerHost` calls the manager's `HttpRequest`,
   which adds the credential, so nothing in this package reads a token.
 - **Only explicit choices reject.** Add a rejection only if the user asked for it.

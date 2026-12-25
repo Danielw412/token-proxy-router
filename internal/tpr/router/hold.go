@@ -71,6 +71,9 @@ func (s *Pool) Hold(ctx context.Context, req engine.PickRequest) (reject string)
 			reject = "" // a bug here must never hold or fail a request
 		}
 	}()
+	if !s.Engine.Holding() {
+		return ""
+	}
 	if !hasProvider(req.Candidates, s.provider) || s.held.isExempt(req.Headers) {
 		return ""
 	}
