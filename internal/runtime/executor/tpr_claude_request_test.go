@@ -218,7 +218,7 @@ func tprCases() []tprCase {
 	return cases
 }
 
-func tprSetup(name string) (auth *cliproxyauth.Auth, headers http.Header) {
+func tprClaudeSetup(name string) (auth *cliproxyauth.Auth, headers http.Header) {
 	headers = http.Header{}
 	native := func() {
 		for k, v := range map[string]string{
@@ -271,14 +271,14 @@ func tprConfig(setup string) *config.Config {
 }
 
 var (
-	tprUUID  = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
-	tprDigit = regexp.MustCompile(`cch=[0-9a-f]{5}`)
+	tprClaudeUUID = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	tprDigit      = regexp.MustCompile(`cch=[0-9a-f]{5}`)
 )
 
 // tprSend runs one request and returns what went upstream, with random IDs and
 // hashes over them replaced.
 func tprSend(e *ClaudeExecutor, how, setup, body, session string) string {
-	auth, headers := tprSetup(setup)
+	auth, headers := tprClaudeSetup(setup)
 	auth.ID = session // turns are counted per credential when a client names no session
 	for k := range headers {
 		headers.Set(k, strings.ReplaceAll(headers.Get(k), "SESSION", session))
@@ -330,7 +330,7 @@ func tprSend(e *ClaudeExecutor, how, setup, body, session string) string {
 		out.WriteString("the payload was changed\n")
 	}
 	ids := map[string]string{}
-	text := tprUUID.ReplaceAllStringFunc(out.String(), func(id string) string {
+	text := tprClaudeUUID.ReplaceAllStringFunc(out.String(), func(id string) string {
 		if ids[id] == "" {
 			ids[id] = fmt.Sprintf("<uuid-%d>", len(ids))
 		}
@@ -451,7 +451,7 @@ func BenchmarkTPRClaudeRequest(b *testing.B) {
 					if mode == "off" {
 						defer reqbody.Disable()()
 					}
-					auth, headers := tprSetup(setup)
+					auth, headers := tprClaudeSetup(setup)
 					headers.Set("X-Claude-Code-Session-Id", "0199a2c4-0000-4000-8000-000000000001")
 					ctx := context.WithValue(context.Background(), "cliproxy.roundtripper", roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 						return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")), Request: r}, nil
