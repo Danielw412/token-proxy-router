@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// Window is one rate-limit window (the 5-hour or the weekly window).
+// Window is one rate-limit window (the 5-hour or the weekly window). It never
+// changes once it is part of a Quota.
 type Window struct {
 	UsedPercent   float64   `json:"used_percent"`
 	WindowMinutes int       `json:"window_minutes"`
@@ -40,20 +41,6 @@ type Quota struct {
 	Plan         string    `json:"plan,omitempty"`
 	ObservedAt   time.Time `json:"observed_at"`
 	Source       string    `json:"source"` // "response" or "poll"
-}
-
-// clone copies the windows so the caller can keep the value outside the lock.
-func (q *Quota) clone() Quota {
-	out := *q
-	if q.Short != nil {
-		w := *q.Short
-		out.Short = &w
-	}
-	if q.Long != nil {
-		w := *q.Long
-		out.Long = &w
-	}
-	return out
 }
 
 // Known reports whether any window has been observed.
@@ -123,47 +110,73 @@ func (q *Quota) put(w *Window, primary bool) {
 	}
 }
 
+// The quota headers of one window, and Codex's headers after those of its two
+// windows.
+const (
+	hUsed = iota
+	hMinutes
+	hResetAt
+	hResetAfter
+	codexWindowHeaders
+
+	hLimitReached    = 2 * codexWindowHeaders
+	hAllowed         = hLimitReached + 1
+	hPlan            = hLimitReached + 2
+	codexHeaderCount = hLimitReached + 3
+)
+
+var codexQuotaHeaders = newHeaderNames(trimLower, []string{
+	hUsed:                            "x-codex-primary-used-percent",
+	hMinutes:                         "x-codex-primary-window-minutes",
+	hResetAt:                         "x-codex-primary-reset-at",
+	hResetAfter:                      "x-codex-primary-reset-after-seconds",
+	codexWindowHeaders + hUsed:       "x-codex-secondary-used-percent",
+	codexWindowHeaders + hMinutes:    "x-codex-secondary-window-minutes",
+	codexWindowHeaders + hResetAt:    "x-codex-secondary-reset-at",
+	codexWindowHeaders + hResetAfter: "x-codex-secondary-reset-after-seconds",
+	hLimitReached:                    "x-codex-limit-reached",
+	hAllowed:                         "x-codex-allowed",
+	hPlan:                            "x-codex-plan-type",
+})
+
+func trimLower(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
+
+// readQuotaHeaders collects the last value of each named header, as it was sent.
+func readQuotaHeaders(names *headerNames, headers map[string][]string, found []foundHeader) {
+	for name, values := range headers {
+		if len(values) == 0 {
+			continue
+		}
+		if i := names.find(name); i >= 0 {
+			found[i].put(name, values[len(values)-1])
+		}
+	}
+}
+
 // ParseQuotaHeaders extracts Codex rate-limit windows from response headers.
 // The proxy records both HTTP x-codex-* headers and websocket
 // codex.rate_limits events in this same header shape. Header names are
 // matched case-insensitively.
 func ParseQuotaHeaders(headers map[string][]string, observedAt time.Time) (Quota, bool) {
-	if len(headers) == 0 {
-		return Quota{}, false
-	}
-	lower := make(map[string]string, len(headers))
-	for k, v := range headers {
-		if len(v) == 0 {
-			continue
-		}
-		lk := strings.ToLower(strings.TrimSpace(k))
-		if strings.HasPrefix(lk, "x-codex-") {
-			lower[lk] = strings.TrimSpace(v[len(v)-1])
-		}
-	}
-	if len(lower) == 0 {
-		return Quota{}, false
-	}
+	var h [codexHeaderCount]foundHeader
+	readQuotaHeaders(codexQuotaHeaders, headers, h[:])
 	q := Quota{ObservedAt: observedAt, Source: "response"}
-	for _, name := range []string{"primary", "secondary"} {
-		used, okUsed := parseFloat(lower["x-codex-"+name+"-used-percent"])
+	for i := range 2 {
+		wh := h[i*codexWindowHeaders:]
+		used, okUsed := parseFloat(wh[hUsed].value)
 		if !okUsed {
 			continue
 		}
 		w := &Window{UsedPercent: clampPct(used), ObservedAt: observedAt}
-		if mins, ok := parseFloat(lower["x-codex-"+name+"-window-minutes"]); ok {
+		if mins, ok := parseFloat(wh[hMinutes].value); ok {
 			w.WindowMinutes = int(mins)
 		}
-		w.ResetAt = resetTime(lower["x-codex-"+name+"-reset-at"], lower["x-codex-"+name+"-reset-after-seconds"], observedAt)
-		q.put(w, name == "primary")
+		w.ResetAt = resetTime(wh[hResetAt].value, wh[hResetAfter].value, observedAt)
+		q.put(w, i == 0)
 	}
-	if v, ok := lower["x-codex-limit-reached"]; ok && strings.EqualFold(v, "true") {
-		q.LimitReached = true
-	}
-	if v, ok := lower["x-codex-allowed"]; ok && strings.EqualFold(v, "false") {
-		q.LimitReached = true
-	}
-	q.Plan = lower["x-codex-plan-type"]
+	q.LimitReached = strings.EqualFold(strings.TrimSpace(h[hLimitReached].value), "true") ||
+		strings.EqualFold(strings.TrimSpace(h[hAllowed].value), "false")
+	q.Plan = strings.TrimSpace(h[hPlan].value)
 	if !q.Known() && !q.LimitReached {
 		return Quota{}, false
 	}
@@ -273,11 +286,7 @@ func numString(v *float64) string {
 // "seconds until reset" measured from the observation time.
 func resetTime(resetAt, resetAfter string, observedAt time.Time) time.Time {
 	if v, ok := parseFloat(resetAt); ok && v > 1e9 {
-		sec, frac := math.Modf(v)
-		if v > 1e12 { // milliseconds
-			return time.UnixMilli(int64(v))
-		}
-		return time.Unix(int64(sec), int64(frac*1e9))
+		return unixTime(v)
 	}
 	if v, ok := parseFloat(resetAfter); ok && v >= 0 {
 		return observedAt.Add(time.Duration(v * float64(time.Second)))
@@ -285,16 +294,43 @@ func resetTime(resetAt, resetAfter string, observedAt time.Time) time.Time {
 	return time.Time{}
 }
 
+// unixTime reads a unix timestamp in seconds or, if it is that large, milliseconds.
+func unixTime(v float64) time.Time {
+	if v > 1e12 {
+		return time.UnixMilli(int64(v))
+	}
+	sec, frac := math.Modf(v)
+	return time.Unix(int64(sec), int64(frac*1e9))
+}
+
 func parseFloat(s string) (float64, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, false
+	}
+	// Nearly every number here is a short whole one, which needs no real parsing.
+	if whole, ok := parseDigits(s); ok {
+		return float64(whole), true
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 		return 0, false
 	}
 	return v, true
+}
+
+// parseDigits reads up to 15 digits, which a float64 holds exactly.
+func parseDigits(s string) (n int64, ok bool) {
+	if len(s) > 15 {
+		return 0, false
+	}
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int64(s[i]-'0')
+	}
+	return n, true
 }
 
 func clampPct(v float64) float64 {

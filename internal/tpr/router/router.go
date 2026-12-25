@@ -29,11 +29,11 @@ import (
 const usagePluginName = "tpr-router"
 
 // Observer is told an account's quota changed. It runs on the usage or polling
-// goroutine, so it must return quickly.
+// goroutine, so it must return quickly, and it must not change the quota's windows.
 type Observer func(provider, id string, q engine.Quota)
 
-// Router implements coreauth.PluginScheduler, coreauth.SchedulerFront and
-// usage.Plugin.
+// Router implements coreauth.PluginScheduler, coreauth.SchedulerFront,
+// coreauth.SchedulerBorrower and usage.Plugin.
 type Router struct {
 	pools map[string]*Pool
 	next  atomic.Pointer[coreauth.PluginScheduler]
@@ -116,21 +116,14 @@ func (r *Router) AddObserver(fn Observer) {
 	r.observers = append(r.observers, fn)
 }
 
-func (r *Router) notifyObservers(provider, id string) {
+// notifyObservers passes on an account's latest quota, if one is known.
+func (r *Router) notifyObservers(provider, id string, q engine.Quota, known bool) {
+	if !known {
+		return
+	}
 	r.observersMu.RLock()
 	observers := r.observers
 	r.observersMu.RUnlock()
-	if len(observers) == 0 {
-		return
-	}
-	pool := r.pools[provider]
-	if pool == nil {
-		return
-	}
-	q, ok := pool.Engine.QuotaOf(id)
-	if !ok {
-		return
-	}
 	for _, fn := range observers {
 		fn(provider, id, q)
 	}
@@ -167,22 +160,35 @@ func (r *Router) SchedulerWantsAcrossPriorities() bool { return true }
 // passes it on. Whatever happens in here must never fail the request: a panic or
 // bad data returns not-handled, and upstream selection decides.
 func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickRequest) (resp pluginapi.SchedulerPickResponse, handled bool, err error) {
+	resp, handled, next := r.PickBorrowed(ctx, req)
+	if handled || next == nil {
+		return resp, handled, nil
+	}
+	return next.PickAuth(ctx, req)
+}
+
+// Borrows implements coreauth.SchedulerBorrower.
+func (r *Router) Borrows(provider string) bool {
+	pool := r.pools[provider]
+	return pool != nil && !r.stopped.Load() && pool.Engine.Enabled()
+}
+
+// PickBorrowed implements coreauth.SchedulerBorrower: PickAuth without passing the
+// request on. It only reads the request.
+func (r *Router) PickBorrowed(ctx context.Context, req pluginapi.SchedulerPickRequest) (resp pluginapi.SchedulerPickResponse, handled bool, next coreauth.PluginScheduler) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			r.logPanic(rec)
-			resp, handled, err = pluginapi.SchedulerPickResponse{}, false, nil
+			resp, handled, next = pluginapi.SchedulerPickResponse{}, false, nil
 		}
 	}()
 	pool := r.poolFor(req)
-	if pool == nil {
-		return r.delegate(ctx, req)
+	if pool == nil || !pool.Engine.Enabled() {
+		return resp, false, behind{r}
 	}
-	settings, _ := pool.Engine.Settings()
-	if !settings.Enabled {
-		return r.delegate(ctx, req)
-	}
-	cands := make([]engine.Candidate, 0, len(req.Candidates))
-	for _, c := range req.Candidates {
+	cands := make([]engine.Candidate, 0, 16)
+	for i := range req.Candidates {
+		c := &req.Candidates[i]
 		cands = append(cands, engine.Candidate{ID: c.ID, Provider: c.Provider, Priority: c.Priority, Status: c.Status})
 	}
 	pick := engine.PickRequest{
@@ -200,7 +206,7 @@ func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickReques
 	}
 	res := pool.Engine.Pick(pick)
 	if !res.Handled {
-		return r.delegate(ctx, req)
+		return resp, false, behind{r}
 	}
 	return pluginapi.SchedulerPickResponse{
 		AuthID:       res.AuthID,
@@ -211,6 +217,19 @@ func (r *Router) PickAuth(ctx context.Context, req pluginapi.SchedulerPickReques
 	}, true, nil
 }
 
+// behind is whatever sits behind the router, for the requests it does not decide.
+type behind struct{ r *Router }
+
+func (b behind) PickAuth(ctx context.Context, req pluginapi.SchedulerPickRequest) (resp pluginapi.SchedulerPickResponse, handled bool, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			b.r.logPanic(rec)
+			resp, handled, err = pluginapi.SchedulerPickResponse{}, false, nil
+		}
+	}()
+	return b.r.delegate(ctx, req)
+}
+
 // poolFor returns the pool that should decide this request. A route is a pool's
 // only when every candidate belongs to it: if a model is also offered by another
 // provider, the choice between providers belongs to upstream selection.
@@ -218,12 +237,11 @@ func (r *Router) poolFor(req pluginapi.SchedulerPickRequest) *Pool {
 	if r.stopped.Load() || len(req.Candidates) == 0 {
 		return nil
 	}
-	provider := ""
-	for _, c := range req.Candidates {
-		p := strings.ToLower(strings.TrimSpace(c.Provider))
-		if provider == "" {
-			provider = p
-		} else if p != provider {
+	first := req.Candidates[0].Provider
+	provider := strings.ToLower(strings.TrimSpace(first))
+	for i := range req.Candidates {
+		p := req.Candidates[i].Provider
+		if p != first && strings.ToLower(strings.TrimSpace(p)) != provider {
 			return nil
 		}
 	}
@@ -300,8 +318,8 @@ func (r *Router) HandleUsage(_ context.Context, rec usage.Record) {
 	if pool.provider == engine.ProviderClaude {
 		obs.LimitRejected = claudeRejected(rec.ResponseHeaders)
 	}
-	pool.Engine.ObserveUsage(obs)
-	r.notifyObservers(pool.provider, rec.AuthID)
+	q, known := pool.Engine.ObserveUsage(obs)
+	r.notifyObservers(pool.provider, rec.AuthID, q, known)
 }
 
 // ObserveHeaders updates quota from response headers as soon as they arrive
@@ -320,8 +338,8 @@ func (r *Router) ObserveHeaders(provider, authID string, headers http.Header) {
 	if pool == nil {
 		return
 	}
-	pool.Engine.ObserveHeaders(authID, map[string][]string(headers), time.Now())
-	r.notifyObservers(pool.provider, authID)
+	q, known := pool.Engine.ObserveHeaders(authID, map[string][]string(headers), time.Now())
+	r.notifyObservers(pool.provider, authID, q, known)
 }
 
 // claudeRejected reuses the executor's reading of Anthropic's headers, so an

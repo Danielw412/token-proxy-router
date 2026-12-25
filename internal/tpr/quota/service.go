@@ -40,7 +40,8 @@ const (
 )
 
 type sampleCacheEntry struct {
-	gen     uint64
+	gen     uint64 // the store's SamplesGeneration
+	rewrite uint64 // and SamplesRewritten
 	from    time.Time
 	samples map[string][]store.Sample
 	firstAt map[string]time.Time
@@ -55,7 +56,7 @@ type Service struct {
 	now    func() time.Time
 
 	mu      sync.Mutex
-	last    map[string]store.Sample
+	last    map[accountKey]store.Sample
 	pending []store.SampleRecord
 
 	cacheMu     sync.Mutex
@@ -65,6 +66,8 @@ type Service struct {
 	cancel      context.CancelFunc
 	done        chan struct{}
 }
+
+type accountKey struct{ provider, id string }
 
 var current atomic.Pointer[Service]
 
@@ -80,7 +83,7 @@ func New(st *store.Store, r *router.Router, now func() time.Time) *Service {
 		store:       st,
 		router:      r,
 		now:         now,
-		last:        map[string]store.Sample{},
+		last:        map[accountKey]store.Sample{},
 		sampleCache: map[string]sampleCacheEntry{},
 	}
 }
@@ -136,7 +139,7 @@ func (s *Service) restoreLast() {
 		for _, id := range pool.Engine.AccountIDs() {
 			samples, err := s.store.Samples(provider, id, now.Add(-heartbeatGap), now)
 			if err == nil && len(samples) > 0 {
-				s.last[provider+"\x00"+id] = samples[len(samples)-1]
+				s.last[accountKey{provider, id}] = samples[len(samples)-1]
 			}
 		}
 	}
@@ -149,14 +152,18 @@ func (s *Service) Observe(provider, id string, q engine.Quota) {
 	if at.IsZero() {
 		at = s.now()
 	}
+	key := accountKey{provider, id}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev, seen := s.last[key]
+	if seen && at.Sub(prev.At) < minSampleGap {
+		return // most readings: worthRecording would say the same
+	}
 	sample := store.Sample{At: at, Source: q.Source, Plan: q.Plan, Short: windowSample(q.Short, at), Long: windowSample(q.Long, at)}
 	if sample.Short == nil && sample.Long == nil {
 		return
 	}
-	key := provider + "\x00" + id
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if prev, ok := s.last[key]; ok && !worthRecording(prev, sample) {
+	if seen && !worthRecording(prev, sample) {
 		return
 	}
 	s.last[key] = sample
@@ -389,7 +396,7 @@ func (s *Service) poolSamples(provider string, ids []string, from, to time.Time)
 	if to.Sub(from) > maxCacheSpan {
 		return s.store.PoolSamples(provider, ids, from, to)
 	}
-	gen := s.store.SamplesGeneration()
+	gen, rewrite := s.store.SamplesGeneration(), s.store.SamplesRewritten()
 	s.cacheMu.Lock()
 	entry, ok := s.sampleCache[provider]
 	if ok && entry.gen == gen && !from.Before(entry.from) && hasAllAccounts(entry.samples, ids) {
@@ -403,7 +410,14 @@ func (s *Service) poolSamples(provider string, ids []string, from, to time.Time)
 	}
 	s.cacheMu.Unlock()
 
-	all, firstAt, err := s.store.PoolSamples(provider, ids, from, time.Time{})
+	var all map[string][]store.Sample
+	var firstAt map[string]time.Time
+	var err error
+	if ok && entry.rewrite == rewrite && !from.Before(entry.from) && hasAllAccounts(entry.samples, ids) {
+		all, firstAt, err = s.appendedSamples(provider, ids, entry, from)
+	} else {
+		all, firstAt, err = s.store.PoolSamples(provider, ids, from, time.Time{})
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -412,7 +426,7 @@ func (s *Service) poolSamples(provider string, ids []string, from, to time.Time)
 		if s.sampleCache == nil {
 			s.sampleCache = map[string]sampleCacheEntry{}
 		}
-		s.sampleCache[provider] = sampleCacheEntry{gen: gen, from: from, samples: all, firstAt: firstAt}
+		s.sampleCache[provider] = sampleCacheEntry{gen: gen, rewrite: rewrite, from: from, samples: all, firstAt: firstAt}
 		s.cacheMu.Unlock()
 	}
 	sliced := make(map[string][]store.Sample, len(ids))
@@ -420,6 +434,42 @@ func (s *Service) poolSamples(provider string, ids []string, from, to time.Time)
 		sliced[id] = sliceSamples(all[id], from, to)
 	}
 	return sliced, firstAt, nil
+}
+
+// appendedSamples brings an outdated cache entry up to date for samples since from,
+// reading only what was recorded after it. Under load a pool gets a sample every
+// minute, and decoding a whole day again for each would be most of the work here.
+func (s *Service) appendedSamples(provider string, ids []string, entry sampleCacheEntry, from time.Time) (map[string][]store.Sample, map[string]time.Time, error) {
+	// Samples that arrive out of order count as rewritten, so the rest are newer.
+	since := func(id string) time.Time {
+		if cached := entry.samples[id]; len(cached) > 0 {
+			return cached[len(cached)-1].At.Add(time.Millisecond) // the resolution of a recorded time
+		}
+		return entry.from
+	}
+	start := since(ids[0])
+	for _, id := range ids[1:] {
+		if at := since(id); at.Before(start) {
+			start = at
+		}
+	}
+	recent, firstAt, err := s.store.PoolSamples(provider, ids, start, time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, id := range ids {
+		cached, added := entry.samples[id], recent[id]
+		cached = cached[firstSampleFrom(cached, from):]
+		added = added[firstSampleFrom(added, since(id)):]
+		// A new slice: readers may still hold the old one.
+		recent[id] = append(append(make([]store.Sample, 0, len(cached)+len(added)), cached...), added...)
+	}
+	return recent, firstAt, nil
+}
+
+// firstSampleFrom is the index of the first sample at or after a time.
+func firstSampleFrom(samples []store.Sample, from time.Time) int {
+	return sort.Search(len(samples), func(i int) bool { return !samples[i].At.Before(from) })
 }
 
 func hasAllAccounts(samples map[string][]store.Sample, ids []string) bool {
@@ -435,7 +485,7 @@ func sliceSamples(all []store.Sample, from, to time.Time) []store.Sample {
 	if len(all) == 0 {
 		return nil
 	}
-	lo := sort.Search(len(all), func(i int) bool { return !all[i].At.Before(from) })
+	lo := firstSampleFrom(all, from)
 	if lo >= len(all) {
 		return nil
 	}

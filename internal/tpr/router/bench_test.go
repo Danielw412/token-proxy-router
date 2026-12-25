@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,9 +21,13 @@ const benchAccounts = 6
 // benchRouter is a router with a realistic pool: several accounts with quota, and
 // a day's worth of sessions and subagents.
 func benchRouter(b *testing.B) (*Router, func(i int) pluginapi.SchedulerPickRequest) {
+	return benchRouterAt(b, time.Now)
+}
+
+func benchRouterAt(b *testing.B, clock func() time.Time) (*Router, func(i int) pluginapi.SchedulerPickRequest) {
 	b.Helper()
 	b.Setenv(home.EnvHome, b.TempDir())
-	r := New(benchHost{})
+	r := NewWithClock(benchHost{}, clock)
 	e := r.Pool(engine.ProviderCodex).Engine
 	var roster []engine.HostAccount
 	var cands []pluginapi.SchedulerAuthCandidate
@@ -65,6 +70,24 @@ func benchUsage(id string, used float64) usage.Record {
 // BenchmarkPick is one routing decision in a warm session.
 func BenchmarkPick(b *testing.B) {
 	r, request := benchRouter(b)
+	reqs := make([]pluginapi.SchedulerPickRequest, 2000)
+	for i := range reqs {
+		reqs[i] = request(i)
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		_, _, _ = r.PickAuth(context.Background(), reqs[i%len(reqs)])
+		i++
+	}
+}
+
+// BenchmarkPickSettled is a pick once the minimum time between switches has passed,
+// when every pick also checks whether another account has become clearly better.
+func BenchmarkPickSettled(b *testing.B) {
+	var later atomic.Int64
+	r, request := benchRouterAt(b, func() time.Time { return time.Now().Add(time.Duration(later.Load())) })
+	later.Store(int64(25 * time.Minute))
 	reqs := make([]pluginapi.SchedulerPickRequest, 2000)
 	for i := range reqs {
 		reqs[i] = request(i)

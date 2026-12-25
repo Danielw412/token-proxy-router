@@ -317,6 +317,9 @@ func writeAuth(t testing.TB, dir string, a *account, provider, plan string) {
 // boot starts everything and waits until both pools know their accounts.
 func boot(t testing.TB) *server { return bootOn(t, "", false) }
 
+// bootTick is how often a booted server's pools do their maintenance.
+var bootTick = 150 * time.Millisecond
+
 // bootOn is boot with the mock upstream already running at upstreamURL, or in this
 // process when that is empty. keepFailed keeps accounts in rotation after a failure.
 func bootOn(t testing.TB, upstreamURL string, keepFailed bool) *server {
@@ -360,7 +363,7 @@ func bootOn(t testing.TB, upstreamURL string, keepFailed bool) *server {
 	s.mockURL = upstreamURL
 
 	oldDelay, oldTick, oldSettle, oldCodex, oldUsage, oldProfile := router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait, router.CodexUsageURL, router.ClaudeUsageURL, router.ClaudeProfileURL
-	router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait = 50*time.Millisecond, 150*time.Millisecond, 10*time.Millisecond
+	router.InitialLoopDelay, router.TickEvery, router.StarterSettleWait = 50*time.Millisecond, bootTick, 10*time.Millisecond
 	router.CodexUsageURL = upstreamURL + "/backend-api/wham/usage"
 	router.ClaudeUsageURL = upstreamURL + "/api/oauth/usage"
 	router.ClaudeProfileURL = upstreamURL + "/api/oauth/profile"

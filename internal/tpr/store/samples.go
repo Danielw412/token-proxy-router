@@ -64,6 +64,7 @@ func (s *Store) AppendSamples(records []SampleRecord) error {
 	if len(records) == 0 {
 		return nil
 	}
+	rewritten := false
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket(bucketSamples)
 		for _, rec := range records {
@@ -75,13 +76,20 @@ func (s *Store) AppendSamples(records []SampleRecord) error {
 			if err != nil {
 				return err
 			}
-			if err = series.Put(timeKey(rec.Sample.At), raw); err != nil {
+			key := timeKey(rec.Sample.At)
+			if last, _ := series.Cursor().Last(); last != nil && bytes.Compare(key, last) <= 0 {
+				rewritten = true
+			}
+			if err = series.Put(key, raw); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
 	if err == nil {
+		if rewritten {
+			s.rewrites.Add(1)
+		}
 		s.samplesGen.Add(1)
 	}
 	return err

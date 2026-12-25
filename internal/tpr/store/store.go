@@ -62,11 +62,17 @@ type Store struct {
 	path       string
 	seq        atomic.Uint64
 	samplesGen atomic.Uint64
+	rewrites   atomic.Uint64
 }
 
 // SamplesGeneration increments whenever quota samples are appended or pruned,
 // allowing callers to cache decoded sample series safely.
 func (s *Store) SamplesGeneration() uint64 { return s.samplesGen.Load() }
+
+// SamplesRewritten increments whenever recorded quota samples change, go away or
+// arrive out of order. While it stays the same, a cached series only lacks samples
+// newer than its last. Read SamplesGeneration first.
+func (s *Store) SamplesRewritten() uint64 { return s.rewrites.Load() }
 
 var current atomic.Pointer[Store]
 
@@ -288,6 +294,7 @@ func (s *Store) retentionStep(now time.Time) (int, error) {
 		return nil
 	})
 	if err == nil && worked > 0 {
+		s.rewrites.Add(1)
 		s.samplesGen.Add(1)
 	}
 	return worked, err

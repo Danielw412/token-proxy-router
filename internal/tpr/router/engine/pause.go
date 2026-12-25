@@ -65,6 +65,15 @@ func (g Gate) NextAutoResume(arrived time.Time) time.Time {
 	return g.AutoResumeFrom.Add(time.Duration(n+1) * g.AutoResume)
 }
 
+// Holding reports whether a pause or slow down is on, so that requests have to
+// look at the Gate. It takes no lock.
+func (e *Engine) Holding() bool { return e.holding.Load() }
+
+// updateHolding runs after every change of the pause or the slow down.
+func (e *Engine) updateHolding() {
+	e.holding.Store(e.st.Pause != nil || e.st.SlowDownSeconds > 0)
+}
+
 // Gate reports the pause and slow-down state for a request about to be
 // routed, ending a timed pause whose time is up.
 func (e *Engine) Gate() Gate {
@@ -105,6 +114,7 @@ func (e *Engine) Pause(d time.Duration, autoResumeMinutes int) error {
 	}
 	p.AutoResumeMinutes = autoResumeMinutes
 	e.st.Pause = p
+	e.updateHolding()
 	e.dirty = true
 
 	what := "Paused: new requests wait here until you resume them"
@@ -158,6 +168,7 @@ func (e *Engine) endPause(end time.Time, reason string) {
 		}
 	}
 	e.st.Pause = nil
+	e.updateHolding()
 	e.dirty = true
 	e.addHistory("pause", "", "", reason)
 }
@@ -194,6 +205,7 @@ func (e *Engine) SetSlowDown(seconds int) error {
 		return nil
 	}
 	e.st.SlowDownSeconds = seconds
+	e.updateHolding()
 	e.dirty = true
 	if seconds == 0 {
 		e.addHistory("slowdown", "", "", "Slow down off: requests are sent at full speed")

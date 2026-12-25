@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // SessionRef identifies the conversation a request belongs to and, for
@@ -22,12 +23,13 @@ type SessionRef struct {
 // "<kind>:<id>" form as the proxy's logs; session_test.go cross-checks the two
 // implementations on header input.
 func ExtractSession(headers map[string][]string, metadata map[string]any) (SessionRef, bool) {
-	h := headerLookup(headers)
+	var h [sessionHeaderCount]foundHeader
+	readSessionHeaders(headers, &h)
 
 	// 1. Claude Code headers.
-	if sid := h.get("X-Claude-Code-Session-Id"); sid != "" {
-		agentID := h.get("X-Claude-Code-Agent-Id")
-		parentAgentID := h.get("X-Claude-Code-Parent-Agent-Id")
+	if sid := h[hClaudeSession].value; sid != "" {
+		agentID := h[hClaudeAgent].value
+		parentAgentID := h[hClaudeParentAgent].value
 		if agentID != "" && agentID != "main" {
 			ref := SessionRef{ID: "claude:" + sid + ":agent:" + agentID, ParentID: "claude:" + sid, Subagent: true}
 			if parentAgentID != "" && parentAgentID != "main" && parentAgentID != agentID {
@@ -39,59 +41,43 @@ func ExtractSession(headers map[string][]string, metadata map[string]any) (Sessi
 	}
 
 	// 3. Codex / OpenAI CLI headers, including multi-agent v2 turn metadata.
-	sid := h.get("Session-Id")
+	sid := h[hSession].value
 	if sid == "" {
-		sid = h.get("Session_id")
+		sid = h[hSessionUnderscore].value
 	}
-	tid := h.get("Thread-Id")
+	tid := h[hThread].value
 	if tid == "" {
-		tid = h.get("Thread_id")
+		tid = h[hThreadUnderscore].value
 	}
-	var turn map[string]any
-	if raw := h.raw("X-Codex-Turn-Metadata"); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &turn)
-	}
-	turnStr := func(key string) string {
-		if turn == nil {
-			return ""
-		}
-		if v, ok := turn[key].(string); ok {
-			return normalizeID(v)
-		}
-		return ""
-	}
+	parentThread := h[hCodexParentThread].value
+	turn := parseTurnMetadata(h[hTurnMetadata].value, sid, tid, parentThread)
 	if sid == "" {
-		sid = turnStr("session_id")
+		sid = turn.id("session_id")
 	}
 	if tid == "" {
-		tid = turnStr("thread_id")
+		tid = turn.id("thread_id")
 	}
 	if sid != "" || tid != "" {
-		parentThread := h.get("X-Codex-Parent-Thread-Id")
 		if parentThread == "" {
-			parentThread = turnStr("parent_thread_id")
+			parentThread = turn.id("parent_thread_id")
 		}
-		forkedFrom := turnStr("forked_from_thread_id")
+		forkedFrom := turn.id("forked_from_thread_id")
 		if forkedFrom == "" {
-			forkedFrom = turnStr("forked_from_id")
+			forkedFrom = turn.id("forked_from_id")
 		}
 		agentName := ""
-		if turn != nil {
-			if raw, ok := turn["agent_name"].(string); ok {
-				raw = strings.TrimPrefix(raw, "/root/")
-				raw = strings.TrimPrefix(raw, "/")
-				raw = normalizeID(strings.TrimSpace(raw))
-				if raw != "" && raw != "root" && raw != "main" {
-					agentName = raw
-				}
+		if raw, ok := turn["agent_name"].(string); ok {
+			raw = strings.TrimPrefix(raw, "/root/")
+			raw = strings.TrimPrefix(raw, "/")
+			raw = normalizeID(strings.TrimSpace(raw))
+			if raw != "" && raw != "root" && raw != "main" {
+				agentName = raw
 			}
 		}
-		sub := h.get("X-Openai-Subagent")
+		sub := h[hSubagent].value
 		subagentSignal := sub != "" && !strings.EqualFold(sub, "false") && sub != "0"
-		if turn != nil {
-			if kind, _ := turn["subagent_kind"].(string); kind == "thread_spawn" {
-				subagentSignal = true
-			}
+		if kind, _ := turn["subagent_kind"].(string); kind == "thread_spawn" {
+			subagentSignal = true
 		}
 
 		if forkedFrom != "" {
@@ -139,27 +125,27 @@ func ExtractSession(headers map[string][]string, metadata map[string]any) (Sessi
 	}
 
 	// 4. Antigravity CLI.
-	if sid := h.get("X-Http-Session-Id"); sid != "" {
-		return finalize(withParent("agy:", sid, h.first("X-Parent-Session-ID", "X-Parent-ID")))
+	if sid := h[hHTTPSession].value; sid != "" {
+		parent := h[hParentSession].value
+		if parent == "" {
+			parent = h[hParent].value
+		}
+		return finalize(withParent("agy:", sid, parent))
 	}
 	// 5./6. Generic session headers, in the proxy's precedence order.
-	generic := []struct {
-		header  string
-		prefix  string
-		parents []string
-	}{
-		{"X-Session-ID", "header:", []string{"X-Parent-Session-ID", "X-Parent-ID"}},
-		{"X-Session-Affinity", "affinity:", []string{"X-Parent-Session-Affinity", "X-Parent-Session-ID", "X-Parent-ID"}},
-		{"X-Slot-Session-Id", "slot:", []string{"X-Parent-Slot-Session-Id", "X-Parent-Session-ID", "X-Parent-ID"}},
-		{"X-Task-ID", "task:", []string{"X-Parent-Task-ID", "X-Parent-ID"}},
-		{"X-Conversation-Id", "conv:", []string{"X-Parent-Conversation-Id", "X-Parent-ID"}},
-		{"X-Thread-Id", "thread:", []string{"X-Parent-Thread-Id", "X-Parent-ID"}},
-		{"X-Client-Request-Id", "clientreq:", []string{"X-Parent-Session-ID", "X-Parent-ID"}},
-	}
-	for _, g := range generic {
-		if sid := h.get(g.header); sid != "" {
-			return finalize(withParent(g.prefix, sid, h.first(g.parents...)))
+	for i := range genericSessions {
+		g := &genericSessions[i]
+		sid := h[g.header].value
+		if sid == "" {
+			continue
 		}
+		parent := ""
+		for _, p := range g.parents {
+			if parent = h[p].value; parent != "" {
+				break
+			}
+		}
+		return finalize(withParent(g.prefix, sid, parent))
 	}
 
 	if metadata != nil {
@@ -213,50 +199,147 @@ func finalize(ref SessionRef) (SessionRef, bool) {
 	return ref, true
 }
 
-type headerLookup map[string][]string
+// The headers that can identify a session.
+const (
+	hClaudeSession = iota
+	hClaudeAgent
+	hClaudeParentAgent
+	hSession
+	hSessionUnderscore
+	hThread
+	hThreadUnderscore
+	hTurnMetadata
+	hCodexParentThread
+	hSubagent
+	hHTTPSession
+	hGenericSession
+	hAffinity
+	hSlot
+	hTask
+	hConversation
+	hGenericThread
+	hClientRequest
+	hParent
+	hParentSession
+	hParentAffinity
+	hParentSlot
+	hParentTask
+	hParentConversation
+	hParentThread
+	sessionHeaderCount
+)
 
-// raw returns the first value of a header, matched case-insensitively.
-func (h headerLookup) raw(name string) string {
-	for k, vs := range h {
-		if strings.EqualFold(k, name) && len(vs) > 0 {
-			return strings.TrimSpace(vs[0])
-		}
-	}
-	return ""
+var sessionHeaders = newHeaderNames(
+	strings.NewReplacer("ſ", "s", "\u212a", "k").Replace, // the only other letters that fold to ASCII ones
+	[]string{
+		hClaudeSession:      "X-Claude-Code-Session-Id",
+		hClaudeAgent:        "X-Claude-Code-Agent-Id",
+		hClaudeParentAgent:  "X-Claude-Code-Parent-Agent-Id",
+		hSession:            "Session-Id",
+		hSessionUnderscore:  "Session_id",
+		hThread:             "Thread-Id",
+		hThreadUnderscore:   "Thread_id",
+		hTurnMetadata:       "X-Codex-Turn-Metadata",
+		hCodexParentThread:  "X-Codex-Parent-Thread-Id",
+		hSubagent:           "X-Openai-Subagent",
+		hHTTPSession:        "X-Http-Session-Id",
+		hGenericSession:     "X-Session-ID",
+		hAffinity:           "X-Session-Affinity",
+		hSlot:               "X-Slot-Session-Id",
+		hTask:               "X-Task-ID",
+		hConversation:       "X-Conversation-Id",
+		hGenericThread:      "X-Thread-Id",
+		hClientRequest:      "X-Client-Request-Id",
+		hParent:             "X-Parent-ID",
+		hParentSession:      "X-Parent-Session-ID",
+		hParentAffinity:     "X-Parent-Session-Affinity",
+		hParentSlot:         "X-Parent-Slot-Session-Id",
+		hParentTask:         "X-Parent-Task-ID",
+		hParentConversation: "X-Parent-Conversation-Id",
+		hParentThread:       "X-Parent-Thread-Id",
+	})
+
+var genericSessions = []struct {
+	header  int
+	prefix  string
+	parents []int
+}{
+	{hGenericSession, "header:", []int{hParentSession, hParent}},
+	{hAffinity, "affinity:", []int{hParentAffinity, hParentSession, hParent}},
+	{hSlot, "slot:", []int{hParentSlot, hParentSession, hParent}},
+	{hTask, "task:", []int{hParentTask, hParent}},
+	{hConversation, "conv:", []int{hParentConversation, hParent}},
+	{hGenericThread, "thread:", []int{hParentThread, hParent}},
+	{hClientRequest, "clientreq:", []int{hParentSession, hParent}},
 }
 
-func (h headerLookup) get(name string) string {
-	for k, vs := range h {
-		if !strings.EqualFold(k, name) {
+// readSessionHeaders collects the session headers: the turn metadata as it is, and
+// the first valid ID of every other one.
+func readSessionHeaders(headers map[string][]string, found *[sessionHeaderCount]foundHeader) {
+	for name, values := range headers {
+		i := sessionHeaders.find(name)
+		if i < 0 {
 			continue
 		}
-		for _, v := range vs {
-			if n := normalizeID(v); n != "" {
-				return n
+		value := ""
+		if i == hTurnMetadata {
+			if len(values) > 0 {
+				value = strings.TrimSpace(values[0])
+			}
+		} else {
+			for _, v := range values {
+				if value = normalizeID(v); value != "" {
+					break
+				}
 			}
 		}
-	}
-	return ""
-}
-
-func (h headerLookup) first(names ...string) string {
-	for _, n := range names {
-		if v := h.get(n); v != "" {
-			return v
+		if value != "" {
+			found[i].put(name, value)
 		}
 	}
-	return ""
+}
+
+type turnMetadata map[string]any
+
+// parseTurnMetadata decodes Codex's turn metadata if it can say anything the
+// headers did not. A main agent's metadata names only the session and the thread,
+// which its headers carry too, so most requests skip the decoding.
+func parseTurnMetadata(raw, sid, tid, parentThread string) turnMetadata {
+	if raw == "" {
+		return nil
+	}
+	has := func(name string) bool { return strings.Contains(raw, name) }
+	needed := has("forked_from") || has("agent") || // agent_name, subagent_kind
+		parentThread == "" && has("parent_thread_id") ||
+		sid == "" && has("session_id") || tid == "" && has("thread_id") ||
+		has(`\u`) // a name may be written with escapes
+	if !needed {
+		return nil
+	}
+	var turn turnMetadata
+	_ = json.Unmarshal([]byte(raw), &turn)
+	return turn
+}
+
+func (t turnMetadata) id(key string) string {
+	v, _ := t[key].(string)
+	return normalizeID(v)
 }
 
 // normalizeID mirrors the proxy's NormalizeExplicitID.
 func normalizeID(raw string) string {
-	for _, r := range raw {
-		if unicode.IsControl(r) {
+	for i := 0; i < len(raw); i++ {
+		if c := raw[i]; c < ' ' || c == 0x7f {
 			return ""
+		} else if c >= utf8.RuneSelf {
+			if strings.ContainsFunc(raw[i:], unicode.IsControl) {
+				return ""
+			}
+			break
 		}
 	}
 	raw = strings.TrimSpace(raw)
-	if raw == "" || len(raw) > 256 {
+	if len(raw) > 256 {
 		return ""
 	}
 	return raw
