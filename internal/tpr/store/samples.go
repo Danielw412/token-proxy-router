@@ -18,6 +18,7 @@ type WindowSample struct {
 
 // Sample is one recorded quota reading of one account.
 type Sample struct {
+	Hourly bool          `json:"-"` // The last observation in the hour starting at At.
 	At     time.Time     `json:"-"`
 	Short  *WindowSample `json:"s,omitempty"`
 	Long   *WindowSample `json:"l,omitempty"`
@@ -111,6 +112,7 @@ func readSeriesRange(tx *bolt.Tx, name, start, end []byte) []Sample {
 				continue
 			}
 			if sample, okDecode := decodeSample(at, v); okDecode {
+				sample.Hourly = bytes.Equal(parent, bucketHourly)
 				out = append(out, sample)
 			}
 		}

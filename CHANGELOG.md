@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## v1.0.19
+
+### Added
+
+- **Reports → Account usage** shows how long you can keep working. For each model and
+  reasoning level it predicts how long your 5-hour window or week lasts at your pace, next
+  to the next reset, from how much quota your own work used before. Switch to see the same
+  in money, at API prices, or in tokens. It also shows both limits of every account and your
+  usage over time, back to when tracking began. Tracking begins after the update.
 
 ### Changed
 
@@ -16,6 +24,9 @@
   stay fast while builds or agents use every CPU. The server applies it at the next start after an
   update, unless you set a weight yourself. On Windows the server runs at above-normal priority.
 - Saving the routing state takes half as long and no longer holds up requests.
+- Synced upstream server v8.1.38. Upstream's changes include an adjustable minimum version for
+  native Claude clients, refusal details that stay in streamed replies, quota readings that
+  survive turning an account off and on, and translator fixes. The panel is unchanged.
 
 ## v1.0.18
 

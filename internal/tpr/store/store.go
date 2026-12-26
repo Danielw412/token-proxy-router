@@ -1,5 +1,5 @@
 // Package store is Token Proxy Router's database: one bbolt file at
-// data/tpr.db holding quota history, alert events and usage per client key.
+// data/tpr.db holding quota history, alert events and usage per client key and account.
 // It is pure Go and crash safe, and works the same on Linux and Windows.
 package store
 
@@ -32,9 +32,8 @@ const SnapshotName = "data/" + FileName
 // database gets a clear error instead of a hang, on Windows especially.
 var openTimeout = 2 * time.Second
 
-// Retention windows from docs/DESIGN.md. Quota history and usage per key are
-// never deleted: quota samples older than FullDetailFor are compacted to one per
-// hour and kept. Only alert events expire, after EventsFor.
+// Retention windows from docs/DESIGN.md. Older quota samples and account
+// usage are compacted to hourly records. Only alert events expire.
 const (
 	FullDetailFor = 30 * 24 * time.Hour
 	EventsFor     = 180 * 24 * time.Hour
@@ -45,12 +44,14 @@ const (
 )
 
 var (
-	bucketSamples = []byte("samples")
-	bucketHourly  = []byte("samples_hourly")
-	bucketKV      = []byte("kv")
-	bucketEvents  = []byte("events")
-	bucketUsage   = []byte("key_usage")
-	allBuckets    = [][]byte{bucketSamples, bucketHourly, bucketKV, bucketEvents, bucketUsage}
+	bucketSamples        = []byte("samples")
+	bucketHourly         = []byte("samples_hourly")
+	bucketKV             = []byte("kv")
+	bucketEvents         = []byte("events")
+	bucketUsage          = []byte("key_usage")
+	bucketAccountMinutes = []byte("account_minutes")
+	bucketAccountHours   = []byte("account_hours")
+	allBuckets           = [][]byte{bucketSamples, bucketHourly, bucketKV, bucketEvents, bucketUsage, bucketAccountMinutes, bucketAccountHours}
 )
 
 // ErrInUse means another process has the database open.
@@ -233,9 +234,9 @@ func (s *Store) RunRetention(ctx context.Context) {
 }
 
 // ApplyRetention keeps full quota detail for 30 days and one sample per hour
-// after that, forever. Usage per key is kept forever. Alert events older than
-// 180 days are dropped. Its cost follows the rows that are due, not the size of the
-// database: each series is read oldest first and stops at the first row to keep.
+// after that, forever. Account usage becomes hourly totals. Per-key usage
+// stays unchanged. Alert events expire after 180 days. Each series is read
+// oldest first and stops at the first row to keep.
 func (s *Store) ApplyRetention(now time.Time) error {
 	for {
 		worked, err := s.retentionStep(now)
@@ -272,6 +273,11 @@ func (s *Store) retentionStep(now time.Time) (int, error) {
 				return nil
 			}
 		}
+		nUsage, errUsage := compactAccountUsage(tx, timeKey(now.Add(-FullDetailFor).Truncate(time.Hour)), retentionBatch-worked)
+		if errUsage != nil {
+			return errUsage
+		}
+		worked += nUsage
 		// Hourly quota history and usage per key are kept forever. Only alert
 		// events expire.
 		n, errEvents := dropOlder(tx.Bucket(bucketEvents), eventsCut, retentionBatch-worked)

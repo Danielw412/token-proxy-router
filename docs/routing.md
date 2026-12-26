@@ -89,6 +89,40 @@ accounts, change the burn rate interval or try a different usage forecast.
 **Client usage** shows requests and tokens by API key. **Recent traffic** shows
 successful and failed requests in ten-minute intervals.
 
+### Account usage: how long you can keep working
+
+Open **Reports → Account usage**. There is one card for each provider. The large figure
+is how long your quota lasts at the chosen model and reasoning level, at the pace you
+work now. Below it, every level you have used is compared with the next reset, the line
+through the bars: a bar that reaches the line lasts, and a short red one does not. Pick
+a model or a level to see it, and **Week** for the weekly limit. Switch between
+**Time**, **Money** and **Tokens** at the top, or select the large figure, to count what
+is left that way. Money is what it would cost at public API list prices, and tokens
+include cached ones. Under the bars are both limits of every account. If an account is
+about to run out early, the page says so first.
+
+What is left is a prediction from your last 14 days. TPR divides the balance the provider
+reports by how much quota the same model and level used before on that plan. If you have not
+used a level on a plan, its public API price stands in. It adds up your accounts, and for
+each one the tighter of its two limits counts. Accounts that are off or failing are left
+out, and so is quota you keep with an account usage limit. The next reset is the first of these
+accounts to get new quota. Your pace is the last three hours for the 5-hour window and the
+last 24 hours for the week. When nothing is running, your usual pace of the last 14 days is
+used: an hour you work for the 5-hour window, and any hour, nights included, for the week.
+A level appears once it has seen a little use. One you have not used is not guessed.
+
+**Usage** shows what the same tokens would cost at public API list prices, or the tokens
+themselves, over 24 hours, 7 days, 30 days or your **lifetime**. That is not what you pay.
+Select a model to see it alone, or open **Details** for each model and level and to look at
+one account.
+
+Usage outside TPR, provider rounding and delayed readings affect the predictions. When
+several models ran between two quota readings, the drop is split by their API cost. Resets,
+refills and gaps longer than two hours are skipped. Tracking starts when this version first
+handles requests, because earlier client-key history cannot identify which account served
+them. TPR keeps minute totals for 30 days and hourly totals indefinitely, including after
+account removal.
+
 ## Manual control
 
 Select **Change route** on the Dashboard or Routing page for the provider you want.

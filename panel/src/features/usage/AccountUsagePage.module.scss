@@ -1,0 +1,610 @@
+// Three shades per provider, for the models in the history. Checked for contrast and
+// even lightness steps on both card backgrounds.
+.report {
+  --claude-1: #c9543a;
+  --claude-2: #8f3421;
+  --claude-3: #e39a86;
+  --codex-1: #2f6fdb;
+  --codex-2: #1b469a;
+  --codex-3: #8db2f0;
+  --other-model: #b9b9b3;
+
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.models,
+.figure,
+.levels,
+.columns,
+.legend {
+  button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 3px;
+      border-radius: 4px;
+    }
+  }
+}
+
+:global([data-theme='dark']) .report {
+  --claude-1: #e8876a;
+  --claude-2: #a3523a;
+  --claude-3: #f3b5a1;
+  --codex-1: #76a6f5;
+  --codex-2: #3f69b3;
+  --codex-3: #b4cffb;
+  --other-model: #5f5f5f;
+}
+
+.alert {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px 12px 20px;
+  border-radius: 12px;
+  background: var(--warning-bg);
+
+  > svg {
+    flex: 0 0 auto;
+    color: var(--warning-text);
+  }
+
+  &[data-short] {
+    background: var(--failure-badge-bg);
+
+    > svg {
+      color: var(--error-color);
+    }
+  }
+
+  p {
+    flex: 1 1 auto;
+  }
+
+  strong {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  a {
+    flex: 0 0 auto;
+  }
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 16px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 24px 28px 26px;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  background: var(--bg-primary);
+  transition: opacity var(--dur-hover);
+
+  &[data-busy] {
+    opacity: 0.55;
+  }
+
+  > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    min-height: 34px;
+
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+  }
+}
+
+.models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+
+  button[aria-checked='true'] {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  button:hover {
+    color: var(--text-primary);
+  }
+}
+
+.figure {
+  margin: 18px 0 24px;
+
+  strong {
+    display: block;
+    font-size: 44px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    color: var(--text-primary);
+    font-variant-numeric: normal;
+  }
+
+  p {
+    margin-top: 4px;
+
+    &:first-of-type {
+      font-size: 15px;
+      color: var(--text-primary);
+    }
+  }
+
+  [data-short] {
+    color: var(--error-color);
+  }
+}
+
+/* ---------------------------------- levels --------------------------------- */
+
+.levels {
+  display: flex;
+  flex-direction: column;
+
+  button {
+    display: grid;
+    grid-template-columns: 60px minmax(0, 1fr) 64px;
+    gap: 12px;
+    align-items: center;
+    padding: 7px 0;
+
+    b {
+      font-weight: 400;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    &:hover,
+    &[aria-checked='true'] {
+      color: var(--text-primary);
+    }
+
+    &[aria-checked='true'] {
+      font-weight: 600;
+
+      b {
+        font-weight: 600;
+      }
+    }
+
+    &:not([aria-checked='true']) .lane i {
+      opacity: 0.45;
+    }
+  }
+
+  // The next reset, on the same grid as the lanes.
+  p {
+    position: relative;
+    margin: 2px 76px 0 72px;
+    height: 20px;
+    font-size: 12.5px;
+
+    span {
+      position: absolute;
+      left: var(--reset);
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+  }
+}
+
+.lane {
+  position: relative;
+  display: flex;
+  height: 10px;
+
+  // The reset itself, a line through every lane.
+  &::after {
+    content: '';
+    position: absolute;
+    top: -12px;
+    bottom: -12px;
+    left: 64%;
+    width: 1px;
+    background: var(--border-hover);
+  }
+
+  &:empty::after {
+    display: none;
+  }
+
+  i {
+    background: var(--bar);
+    border-radius: 5px 0 0 5px;
+
+    // What is spare after the reset.
+    & + i {
+      border-radius: 0 5px 5px 0;
+      background: color-mix(in srgb, var(--bar) 32%, var(--bg-primary));
+    }
+  }
+
+  &[data-short] i {
+    border-radius: 5px;
+    background: var(--error-color);
+  }
+}
+
+/* --------------------------------- accounts -------------------------------- */
+
+.accounts {
+  width: 100%;
+  margin-top: auto;
+  border-collapse: collapse;
+
+  th {
+    font-weight: 400;
+    text-align: left;
+  }
+
+  th[data-off] {
+    color: var(--text-tertiary);
+  }
+
+  thead th {
+    padding: 22px 0 4px;
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+
+    &:first-child {
+      // The column needs no visible title.
+      font-size: 0;
+    }
+  }
+
+  tbody th {
+    width: 76px;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  th + th,
+  td {
+    padding-left: 20px;
+  }
+
+  tbody th,
+  td {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  td > div {
+    display: grid;
+    grid-template-columns: minmax(20px, 1fr) 38px 30px;
+    gap: 8px;
+    align-items: center;
+
+    > span {
+      height: 6px;
+      border-radius: 3px;
+      background: var(--bg-tertiary);
+      overflow: hidden;
+
+      i {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+        background: var(--bar);
+      }
+    }
+  }
+
+  b {
+    font-weight: 500;
+    text-align: right;
+    color: var(--text-primary);
+  }
+
+  time {
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+  }
+
+  [data-none] {
+    color: var(--text-tertiary);
+  }
+
+  [data-tone='short'] {
+    i {
+      background: var(--error-color);
+    }
+    b {
+      color: var(--error-color);
+    }
+  }
+
+  [data-tone='low'] {
+    i {
+      background: var(--warning-color);
+    }
+    b {
+      color: var(--warning-text);
+    }
+  }
+}
+
+.aside {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+
+/* ---------------------------------- history -------------------------------- */
+
+.chart {
+  display: flex;
+  gap: 12px;
+}
+
+.scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 176px;
+  margin-top: -8px;
+  font-size: 12.5px;
+  line-height: 16px;
+  text-align: right;
+  color: var(--text-tertiary);
+}
+
+.columns {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+
+  button {
+    flex: 1 1 0;
+    min-width: 0;
+    cursor: default;
+
+    &[data-dim] .plot > span {
+      opacity: 0.45;
+    }
+  }
+
+  em {
+    display: flex;
+    justify-content: center;
+    height: 26px;
+    padding-top: 10px;
+    font-size: 12.5px;
+    font-style: normal;
+    line-height: 16px;
+    white-space: nowrap;
+    color: var(--text-tertiary);
+  }
+}
+
+.plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 160px;
+  background: linear-gradient(var(--chart-grid), var(--chart-grid)) 0 0 / 100% 1px no-repeat;
+  box-shadow: inset 0 -1px var(--chart-axis);
+
+  > span {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 1px;
+    width: min(64%, 44px);
+    overflow: hidden;
+    border-radius: 4px 4px 0 0;
+    transition: opacity var(--dur-hover);
+  }
+
+  i {
+    flex: 1 1 0;
+    min-height: 1px;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 16px;
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+
+    &:hover,
+    &[aria-pressed='true'] {
+      color: var(--text-primary);
+    }
+
+    &[data-dim] {
+      opacity: 0.45;
+    }
+
+    &:last-child {
+      margin-left: auto;
+      color: var(--text-primary);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+  }
+
+  b {
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+}
+
+.details {
+  margin-top: 22px;
+
+  table {
+    width: 100%;
+    margin-top: 14px;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 9px 0 9px 20px;
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+
+    &:first-child {
+      padding-left: 0;
+      text-align: left;
+    }
+  }
+
+  thead th {
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+  }
+
+  tbody tr {
+    border-top: 1px solid var(--border-color);
+    color: var(--text-primary);
+  }
+
+  tbody th span:last-child {
+    color: var(--text-secondary);
+  }
+}
+
+.method {
+  padding: 0 4px;
+  font-size: 13px;
+
+  summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+
+  ul {
+    max-width: 74ch;
+    margin: 10px 0 0;
+    padding-left: 18px;
+  }
+
+  li + li {
+    margin-top: 8px;
+  }
+
+  a {
+    color: var(--text-primary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+}
+
+@media (max-width: $breakpoint-mobile) {
+  .card {
+    padding: 18px 18px 20px;
+  }
+
+  .alert {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+
+    p {
+      flex: 1 1 calc(100% - 40px);
+    }
+
+    a {
+      margin-left: 28px;
+    }
+  }
+
+  .accounts {
+    th + th,
+    td {
+      padding-left: 12px;
+    }
+
+    tbody th {
+      width: 62px;
+    }
+
+    td > div {
+      grid-template-columns: minmax(12px, 1fr) 36px 26px;
+      gap: 6px;
+    }
+  }
+
+  .details table,
+  .details tbody {
+    display: block;
+  }
+
+  .details thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .details tr {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px 12px;
+    padding: 14px 0;
+  }
+
+  .details tbody th,
+  .details tbody td {
+    padding: 0;
+    text-align: left;
+  }
+
+  .details tbody th {
+    grid-column: 1 / -1;
+    font-weight: 600;
+  }
+
+  .details td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+}

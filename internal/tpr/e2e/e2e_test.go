@@ -618,6 +618,24 @@ func TestEndToEnd(t *testing.T) {
 		if code != 200 || !strings.HasPrefix(claudeAccount, "claude-") {
 			t.Fatalf("claude: %q %d", claudeAccount, code)
 		}
+		s.waitFor("usage attributed to both serving accounts", func() bool {
+			var report struct {
+				Accounts []struct {
+					ID     string  `json:"id"`
+					Number int     `json:"number"`
+					Total  int64   `json:"total_tokens"`
+					Cost   float64 `json:"cost_usd"`
+				} `json:"accounts"`
+			}
+			s.mgmtJSON(http.MethodGet, "/usage/accounts", "", &report)
+			totals := map[string]int64{}
+			for _, a := range report.Accounts {
+				if a.Number > 0 && a.Cost > 0 {
+					totals[a.ID] = a.Total
+				}
+			}
+			return totals[codexAccount] >= 12 && totals[claudeAccount] >= 12
+		})
 		for _, provider := range router.Providers {
 			var state struct {
 				Picks     int64            `json:"picks"`
@@ -1116,7 +1134,7 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("no response on any route holds a token", func(t *testing.T) {
-		for _, path := range []string{"/router/state", "/quota/pools", "/alerts", "/alerts/events", "/usage/keys"} {
+		for _, path := range []string{"/router/state", "/quota/pools", "/alerts", "/alerts/events", "/usage/keys", "/usage/accounts"} {
 			code, raw := s.mgmt(http.MethodGet, path, "")
 			if code != 200 {
 				t.Fatalf("%s: %d %s", path, code, raw)

@@ -22,6 +22,7 @@ import {
   quotaPools,
   routerPools,
   systemInfo,
+  usageAccounts,
   usageKeys,
   type RouterMutable,
 } from './fixtures';
@@ -117,7 +118,13 @@ const updateInfo = (now: number) => {
   if (started !== null) {
     const elapsed = now - started;
     phase =
-      elapsed < 1500 ? 'downloading' : elapsed < 3000 ? 'verifying' : elapsed < 4500 ? 'applying' : 'restarting';
+      elapsed < 1500
+        ? 'downloading'
+        : elapsed < 3000
+          ? 'verifying'
+          : elapsed < 4500
+            ? 'applying'
+            : 'restarting';
     if (elapsed > 6000) {
       state.updateStartedAt = null;
       state.version = 'v1.1.0';
@@ -168,7 +175,10 @@ const handleTpr = async (
     const chosen = url.searchParams.get('accounts')?.split(',') ?? [];
     if (chosen.length) {
       const scaled = (points: Array<{ at: string; percent: number | null }>, share: number) =>
-        points.map((point) => ({ ...point, percent: point.percent === null ? null : point.percent * share }));
+        points.map((point) => ({
+          ...point,
+          percent: point.percent === null ? null : point.percent * share,
+        }));
       body.pools = body.pools
         .map((pool) => {
           const accounts = pool.accounts.filter((account) => chosen.includes(account.id));
@@ -210,7 +220,11 @@ const handleTpr = async (
 
   if (path === '/router/state') {
     const pools = routerPools(now, zero, state.router);
-    send(res, 200, provider ? pools.pools.find((item) => item.provider === provider) ?? {} : pools);
+    send(
+      res,
+      200,
+      provider ? (pools.pools.find((item) => item.provider === provider) ?? {}) : pools
+    );
     return true;
   }
   if (path === '/router/mode' && method === 'POST') {
@@ -260,7 +274,8 @@ const handleTpr = async (
         pool().autoResets = body.auto_use_expiring_resets;
       if (typeof body.expiring_reset_lead_minutes === 'number')
         pool().resetLead = body.expiring_reset_lead_minutes;
-      if (typeof body.switch_threshold_percent === 'number') pool().threshold = body.switch_threshold_percent;
+      if (typeof body.switch_threshold_percent === 'number')
+        pool().threshold = body.switch_threshold_percent;
       if (typeof body.strategy === 'string') pool().strategy = body.strategy;
       if (typeof body.manual_fallback === 'string') pool().fallback = body.manual_fallback;
       if (Array.isArray(body.reserve_accounts)) pool().reserve = body.reserve_accounts as string[];
@@ -268,11 +283,14 @@ const handleTpr = async (
         const current = pool();
         current.limits = { ...current.limits, ...body.account_limits };
       }
-      if (Array.isArray(body.disabled_accounts)) pool().disabled = body.disabled_accounts as string[];
+      if (Array.isArray(body.disabled_accounts))
+        pool().disabled = body.disabled_accounts as string[];
     }
     send(res, 200, {
       provider,
-      settings: routerPools(now, zero, state.router).pools.find((item) => item.provider === provider)?.settings ?? {},
+      settings:
+        routerPools(now, zero, state.router).pools.find((item) => item.provider === provider)
+          ?.settings ?? {},
       warnings: [],
     });
     return true;
@@ -324,6 +342,21 @@ const handleTpr = async (
 
   if (path === '/health/accounts') {
     send(res, 200, health(now, zero));
+    return true;
+  }
+  if (path === '/usage/accounts') {
+    const from = url.searchParams.get('from') ?? '';
+    send(
+      res,
+      200,
+      usageAccounts(
+        from === 'first' ? now - 210 * DAY : Date.parse(from) || now - 7 * DAY,
+        Date.parse(url.searchParams.get('to') ?? '') || now,
+        url.searchParams.get('bucket') === 'hour',
+        zero,
+        Number(url.searchParams.get('offset')) * 60_000
+      )
+    );
     return true;
   }
   if (path === '/usage/keys') {
@@ -396,7 +429,11 @@ const handleTpr = async (
     const body = parseJson(await readBody(req));
     state.tailscale = {
       ...state.tailscale,
-      identity: { available: true, enabled: body.enabled === true, allowed_logins: body.allowed_logins ?? [] },
+      identity: {
+        available: true,
+        enabled: body.enabled === true,
+        allowed_logins: body.allowed_logins ?? [],
+      },
     };
     send(res, 200, state.tailscale);
     return true;
