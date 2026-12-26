@@ -116,6 +116,7 @@ stream hooks, drop the one in the executor (`NewReader` and `Start`) and the res
 | `internal/runtime/executor/claude_signing.go` | One import. `parseString` finds the closing quote with `reqbody.StringEnd`. |
 | `internal/runtime/executor/helps/claude_credential_identity.go` | One import. `validateClaudeDocMetadataRoot` returns early when `reqbody.Sound`. |
 | `internal/runtime/executor/tpr_claude_request.go`, `helps/tpr_translate.go`, `internal/logging/tpr_shared_capture.go`, `internal/thinking/tpr_summary.go` and their tests, `sdk/api/handlers/tpr_settings_test.go` | New files. |
+| `internal/util/tpr_nocopy_reviewed_test.go` | New file. Records the in-place byte writes in `tpr_ojson_body.go` and `tpr_claude_request.go` for upstream's `TestInPlaceByteWritesAreReviewed`. Update its counts when those writes change. |
 | `internal/thinking/summary.go` | `tprHasSummaryConfig` before the body is validated. |
 | `sdk/cliproxy/auth/conductor_stream.go` | One import. `wrapStreamResultWithCancelAndAuthResolver` turns direct delivery off when it rewrites model names. |
 | `sdk/api/handlers/handlers_execution.go`, `handlers_stream.go` | One import. The effort, tier and generate setters read `reqbody.Settings(rawJSON)`. In `handlers_stream.go`, `executeStreamWithAuthManagerFormats` also starts a lane, turns it off for stream interceptors, and tells it when a chunk is passed on and done with. |
