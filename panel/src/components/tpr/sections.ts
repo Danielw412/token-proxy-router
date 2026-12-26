@@ -1,6 +1,7 @@
 export const sections = {
   reports: [
     { to: '/quota', label: 'tpr.nav.history' },
+    { to: '/account-usage', label: 'tpr.nav.account_usage' },
     { to: '/usage', label: 'tpr.nav.clients' },
     { to: '/traffic', label: 'tpr.nav.traffic' },
   ],

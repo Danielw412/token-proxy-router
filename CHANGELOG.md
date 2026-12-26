@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Reports → Account usage** shows how long you can keep working. For each model and
+  reasoning level it predicts how long your 5-hour window or week lasts at your pace, next
+  to the next reset, from how much quota your own work used before. Switch to see the same
+  in money, at API prices, or in tokens. It also shows both limits of every account and your
+  usage over time, back to when tracking began. Tracking begins after the update.
+
 ### Changed
 
 - Requests need far less of the machine. In benchmarks of whole requests, Codex turns take less

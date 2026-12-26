@@ -79,7 +79,8 @@ has to differ, update this file in the same commit.
   provider has an engine, so other providers use upstream selection untouched.
 - **Storage is bbolt.** Pure Go, crash safe, single file, works on Windows.
   History retention: quota history keeps full detail for 30 days, then one sample
-  per hour forever. Usage per key is kept forever. Alert events are dropped after 180 days.
+  per hour forever. Account usage keeps minute totals for 30 days, then hourly totals
+  forever. Usage per key is kept forever. Alert events are dropped after 180 days.
   A second process gets a clear error rather than a hang. Router state and settings
   are JSON files in `data/router/`, so routing runs even if the database cannot open.
 - **Only this server's own calls have timeouts.** Upstream model traffic gets none
@@ -296,6 +297,124 @@ shortened in what is sent to a channel, and shown in full in the panel.
 `last_error` is sanitized. The panel's Re-login button opens the existing OAuth
 flow for `reauth.provider`. `reauth` is `null` for an API-key credential. Times are
 `null` when unknown. Only Codex and Claude accounts are listed.
+
+### Usage per subscription account
+
+`GET /usage/accounts?from=&to=&bucket=hour|day&offset=` returns the usage, quota and API list
+price of each account, and what each model gets out of a plan. Times default to the
+last seven days through now. The maximum span is 366 days. The start rounds down to
+the stored minute or hour. The default bucket is an hour. `offset` is the reader's
+distance from UTC in minutes, so that a day starts at their midnight; without it,
+buckets start at UTC boundaries. `from=first` starts where tracking began, however long
+ago that is. `quota=0` leaves out the limits and `benchmarks`, which keeps a long history
+cheap. Invalid parameters return 400.
+
+```json
+{
+  "from": "2026-10-19T12:00:00Z", "to": "2026-10-26T12:00:00Z", "now": "2026-10-26T12:00:00Z",
+  "prices_as_of": "2026-12-26",
+  "accounts": [{
+    "provider": "codex", "id": "example", "number": 1, "usable": true, "label": "Example", "email": "alice@example.com",
+    "plan": "plus", "plan_name": "Plus", "plan_price_usd": 20,
+    "requests": 2, "failures": 0, "input_tokens": 4000, "output_tokens": 1000,
+    "cache_read_tokens": 5000, "cache_creation_tokens": 0, "reasoning_tokens": 200, "total_tokens": 10000,
+    "duration_ms": 90000, "cost_usd": 0.0185, "unpriced_tokens": 0,
+    "weekly": {
+      "remaining_percent": 60, "reserved_percent": 5, "reset_at": "2026-10-29T12:00:00Z",
+      "window_minutes": 10080, "stale": false,
+      "burn_per_hour": 0.5, "projected_percent": 24, "empty_at": null,
+      "current": {
+        "since": "2026-10-22T12:00:00Z", "used_percent": 40,
+        "models": [{"model": "gpt-6.2-sol", "percent": 37, "cost_usd": 0.0185, "tokens": 10000, "requests": 2}],
+        "unattributed_percent": 3
+      },
+      "used_percent": 40, "samples": 30,
+      "matched_tokens": 10000, "matched_percent": 37, "matched_cost_usd": 0.0185,
+      "tokens_per_percent": 270.27, "cost_per_percent_usd": 0.0005, "remaining_cost_usd": 0.03
+    },
+    "session": null,
+    "workloads": [{
+      "model": "gpt-6.2-sol", "effort": "high", "tier": "default",
+      "requests": 2, "failures": 0, "input_tokens": 4000, "output_tokens": 1000,
+      "cache_read_tokens": 5000, "cache_creation_tokens": 0, "reasoning_tokens": 200, "total_tokens": 10000,
+      "duration_ms": 90000, "cost_usd": 0.0185, "unpriced_tokens": 0
+    }],
+    "series": [{
+      "at": "2026-10-26T11:00:00Z", "tokens": 10000, "cost_usd": 0.0185, "used_percent": 2,
+      "models": [{"model": "gpt-6.2-sol", "tokens": 10000, "cost_usd": 0.0185}]
+    }]
+  }],
+  "benchmarks": [{
+    "window": "weekly", "provider": "codex", "plan": "plus", "plan_name": "Plus", "plan_price_usd": 20,
+    "model": "gpt-6.2-sol", "effort": "high", "tier": "default", "accounts": 1,
+    "requests": 2, "total_tokens": 10000, "duration_ms": 90000, "cost_usd": 0.0185, "unpriced_tokens": 0,
+    "percent": 37, "solo_percent": 37,
+    "requests_per_window": 5.4, "tokens_per_window": 27027, "hours_per_window": 0.068, "cost_per_window_usd": 0.05
+  }]
+}
+```
+
+What is counted:
+
+- Each Claude or Codex OAuth generation record counts toward the serving auth ID
+  and request start minute. Failed attempts count. Health-only updates and requests
+  with generation disabled are skipped. The usage rows hold no prompts, keys,
+  response bodies or session IDs.
+- The report lists accounts with usage in the period or in a window running now.
+  Label, email and plan come from the router. `number` is the account's place in the
+  provider's account list, starting at 1. A removed account has number 0 and its last
+  recorded plan. `usable` is false for an account that was removed, is turned off or
+  is failing.
+- Token counts do not overlap, for either provider. `input_tokens` is uncached input,
+  and input, cache reads, cache creation and output add up to `total_tokens`.
+  `reasoning_tokens` is a part of output. If a provider's total does not match its
+  parts, the parts are kept and the total is their sum.
+- `duration_ms` adds up request latency, so parallel requests count separately.
+- `tier` is the one that served the request, and Claude's fast mode counts as `fast`.
+  Empty effort and tier mean the upstream record omitted them.
+
+Prices:
+
+- `cost_usd` is what the requests would cost at the API list prices in
+  `internal/tpr/quota/pricing.go`, as read on `prices_as_of`. It is computed when a
+  request is recorded, because long-context prices depend on the size of one request.
+  Cache writes of an unreported lifetime count as the shorter one.
+- A model that is not in the table has no price. Its tokens are in `unpriced_tokens`.
+  If a later version knows the price, they are priced at the short-context rate.
+- `plan_price_usd` is the monthly list price, null for plans without one.
+
+Windows. `weekly` and `session` are null when the account has no such window:
+
+- `burn_per_hour` covers the last 24 hours for weekly and 3 hours for session.
+  `projected_percent` is what is left at the reset at that pace, null without a pace
+  or a known reset. `empty_at` is set only when quota runs out before the reset.
+- `current` is the window running now, even when it started before `from`. Its tokens,
+  requests and cost are everything since the window started. `unattributed_percent` is
+  use that no model could be matched with. `current` is null when the window's start is
+  not known, such as after a reset without a new reading.
+- `stale` means that there is no recent reading, or that the window has reset since. A
+  removed account is stale and has a null `remaining_percent`.
+- `reserved_percent` is the limit from `account_limits`: the router stops with this much
+  left. The other fields do not take it into account.
+- The other fields cover the period. `samples` counts readings. `used_percent` sums
+  observed drops, counting from 100 after a known reset. It can exceed 100 and is null
+  without a pair of readings. In `series` it is weekly quota, and a drop belongs to the
+  later reading's bucket. Buckets with neither usage nor readings are omitted.
+
+Matching usage with quota:
+
+- Tokens are matched from the earlier reading's minute up to, but excluding, the later
+  reading's minute. Compacted quota readings represent the end of their hour.
+  Intervals with a reset, a rise, no tokens, or a gap over two hours are excluded.
+- The drop of an interval is split over its workloads in proportion to API cost. If one
+  of them has no price, that interval is split by tokens.
+- `benchmarks` adds up these shares for all accounts on a plan, under the plan the
+  account had at the time. `solo_percent` is the part from intervals where the workload
+  had at least 95% of the weight, so nearly nothing had to be split. `requests` leaves out
+  failed requests.
+- Figures per percent and per window are null until at least 1% was matched. Those in
+  dollars are also null when some matched tokens have no price, and
+  `remaining_cost_usd` when the window is stale. No estimate affects routing.
 
 ### Usage per client key
 

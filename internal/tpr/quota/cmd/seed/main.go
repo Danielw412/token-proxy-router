@@ -1,6 +1,6 @@
-// Command seed writes realistic synthetic quota history for fake example.com
-// accounts into $TPR_HOME, so the panel can be checked against a realistic chart:
-// six Claude and three Codex accounts over two weeks.
+// Command seed writes realistic synthetic quota history, and the requests that used
+// that quota, for fake example.com accounts into $TPR_HOME, so the panel can be
+// checked against realistic charts: six Claude and three Codex accounts over two weeks.
 //
 //	TPR_HOME=/tmp/tpr-dev go run ./internal/tpr/quota/cmd/seed
 //
@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,9 +22,11 @@ import (
 	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/home"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/quota"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/router"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/router/engine"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/store"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 )
 
 const (
@@ -63,6 +66,49 @@ func accounts() []fakeAccount {
 
 func (a fakeAccount) id() string { return a.provider + "-" + a.email + "-" + a.plan + ".json" }
 
+// job is one kind of request. Its input includes cached tokens for Codex and leaves
+// them out for Claude, as the providers report it.
+type job struct {
+	model, effort              string
+	input, read, write, output int64
+	latency                    time.Duration
+	// perPercent is how many of them use 1% of the base plan's weekly window.
+	perPercent float64
+}
+
+var jobs = map[string][]job{
+	engine.ProviderClaude: {
+		{"claude-opus-5-6", "high", 900, 96_000, 3_100, 900, 17 * time.Second, 240},
+		{"claude-sonnet-5-6", "medium", 800, 71_000, 2_000, 640, 9 * time.Second, 700},
+		{"claude-opus-5-6", "xhigh", 900, 96_000, 4_800, 1_400, 26 * time.Second, 180},
+	},
+	engine.ProviderCodex: {
+		{"gpt-6.3-astra", "high", 90_900, 88_000, 0, 760, 14 * time.Second, 11},
+		{"gpt-6.2-sol", "high", 85_300, 82_000, 0, 840, 9 * time.Second, 43},
+	},
+}
+
+// record sends the requests behind one drop of the weekly window through the same
+// code that records real ones. The kind of work changes every two hours.
+func record(svc *quota.Service, s *simState, at time.Time, percent float64, rng *rand.Rand) {
+	kinds := jobs[s.provider]
+	j := kinds[at.Unix()/7200%int64(len(kinds))]
+	count := percent / s.weeklyCost * j.perPercent
+	n := int(count)
+	if rng.Float64() < count-float64(n) {
+		n++
+	}
+	for range n {
+		svc.HandleUsage(context.Background(), usage.Record{
+			Provider: s.provider, AuthType: "oauth", AuthID: s.id(), Model: j.model, ReasoningEffort: j.effort,
+			// Before the reading that shows its cost, as in a real response.
+			RequestedAt: at.Add(-time.Duration(1+rng.IntN(4)) * time.Minute), Latency: j.latency,
+			Failed: rng.IntN(500) == 0,
+			Detail: usage.Detail{InputTokens: j.input, CacheReadTokens: j.read, CacheCreationTokens: j.write, OutputTokens: j.output},
+		})
+	}
+}
+
 type simState struct {
 	fakeAccount
 	shortUsed, longUsed   float64
@@ -85,7 +131,7 @@ func demand(at time.Time, rng *rand.Rand) float64 {
 
 // simulate runs one pool's two weeks with the router's one-current-account rule and
 // returns the samples plus each account's final numbers.
-func simulate(pool []fakeAccount, now time.Time, rng *rand.Rand) ([]store.SampleRecord, []*simState, int) {
+func simulate(svc *quota.Service, pool []fakeAccount, now time.Time, rng *rand.Rand) ([]store.SampleRecord, []*simState, int) {
 	start := now.Add(-days * 24 * time.Hour)
 	states := make([]*simState, 0, len(pool))
 	for _, a := range pool {
@@ -126,7 +172,14 @@ func simulate(pool []fakeAccount, now time.Time, rng *rand.Rand) ([]store.Sample
 				active.shortReset = at.Add(shortSpan)
 			}
 			active.shortUsed = math.Min(100, active.shortUsed+work*1.6*active.weeklyCost)
+			used := active.longUsed
 			active.longUsed = math.Min(100, active.longUsed+work*0.28*active.weeklyCost)
+			if svc != nil {
+				record(svc, active, at, active.longUsed-used, rng)
+				if tick%100 == 0 {
+					svc.Flush() // its buffer is bounded
+				}
+			}
 		}
 		for i, s := range states {
 			if i != current && tick%idleEvery != 0 {
@@ -178,9 +231,23 @@ func run(now time.Time) (int, error) {
 		byPool[a.provider] = append(byPool[a.provider], a)
 	}
 	rng := rand.New(rand.NewPCG(20261026, 9))
+	svc := quota.New(st, nil, func() time.Time { return now })
+	defer func() {
+		if svc != nil {
+			svc.Flush()
+		}
+	}()
+	// Requests add up, unlike samples, so a second run must not repeat them.
+	seeded, err := st.AccountUsage(time.Time{}, now)
+	if err != nil {
+		return 0, err
+	}
+	if len(seeded) > 0 {
+		svc = nil
+	}
 	total := 0
 	for _, provider := range router.Providers {
-		records, states, current := simulate(byPool[provider], now, rng)
+		records, states, current := simulate(svc, byPool[provider], now, rng)
 		for len(records) > 0 {
 			batch := min(len(records), 5000)
 			if errAppend := st.AppendSamples(records[:batch]); errAppend != nil {

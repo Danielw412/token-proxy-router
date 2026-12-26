@@ -394,7 +394,8 @@ export const normalizeRouterPool = (raw: unknown): RouterPool => {
           nextAutoResume: asString(pause.next_auto_resume) || null,
         }
       : null,
-    slowdownSeconds: asNumber(asRecord(pool.slowdown).seconds) ?? asNumber(pool.slow_down_seconds) ?? 0,
+    slowdownSeconds:
+      asNumber(asRecord(pool.slowdown).seconds) ?? asNumber(pool.slow_down_seconds) ?? 0,
     waiting: asNumber(pool.waiting) ?? 0,
     staggerAccounts: asNumber(asRecord(pool.starter).stagger_accounts) ?? 0,
     staggerMinutes: asNumber(asRecord(pool.starter).stagger_minutes) ?? 0,
@@ -489,7 +490,9 @@ export const normalizeAlertEvents = (raw: unknown): AlertEvent[] => {
     .map(asRecord)
     .map((value) => toEvent(value, false, 'at'))
     // The event that raised a live condition would otherwise show twice.
-    .filter((event) => !conditions.some((item) => sameCondition(item, event) && item.at === event.at));
+    .filter(
+      (event) => !conditions.some((item) => sameCondition(item, event) && item.at === event.at)
+    );
   return [...conditions, ...events];
 };
 
@@ -542,6 +545,93 @@ const normalizeHealth = (raw: unknown): AccountHealth[] =>
     });
 
 /* ---------------------------------- usage ---------------------------------- */
+
+/** Parts never overlap: input is uncached input. */
+const usageCounts = (row: RawRecord) => ({
+  requests: asNumber(row.requests) ?? 0,
+  failures: asNumber(row.failures) ?? 0,
+  input: asNumber(row.input_tokens) ?? 0,
+  output: asNumber(row.output_tokens) ?? 0,
+  read: asNumber(row.cache_read_tokens) ?? 0,
+  created: asNumber(row.cache_creation_tokens) ?? 0,
+  total: asNumber(row.total_tokens) ?? 0,
+  durationMs: asNumber(row.duration_ms) ?? 0,
+  cost: asNumber(row.cost_usd) ?? 0,
+  unpriced: asNumber(row.unpriced_tokens) ?? 0,
+});
+
+const normalizeUsageWindow = (value: unknown) => {
+  if (!isRecord(value)) return null;
+  return {
+    remaining: asNumber(value.remaining_percent),
+    /** The limit the user set: TPR stops with this much left. */
+    reserved: asNumber(value.reserved_percent) ?? 0,
+    resetAt: asString(value.reset_at) || null,
+    burn: asNumber(value.burn_per_hour) ?? 0,
+    projected: asNumber(value.projected_percent),
+    emptyAt: asString(value.empty_at) || null,
+    remainingCost: asNumber(value.remaining_cost_usd),
+  };
+};
+
+export const normalizeAccountUsage = (raw: unknown) => {
+  const data = asRecord(raw);
+  return {
+    from: asString(data.from),
+    pricesAsOf: asString(data.prices_as_of),
+    accounts: asArray(data.accounts)
+      .map(asRecord)
+      .map((row) => ({
+        ...usageCounts(row),
+        id: asString(row.id),
+        /** Its place in the Dashboard's list, or 0 once it was removed. */
+        number: asNumber(row.number) ?? 0,
+        /** False when it is removed, turned off or failing, so no work goes to it. */
+        usable: row.usable === true,
+        provider: asString(row.provider),
+        plan: asString(row.plan),
+        planName: asString(row.plan_name),
+        planPrice: asNumber(row.plan_price_usd),
+        weekly: normalizeUsageWindow(row.weekly),
+        session: normalizeUsageWindow(row.session),
+        workloads: asArray(row.workloads)
+          .map(asRecord)
+          .map((w) => ({
+            ...usageCounts(w),
+            model: asString(w.model),
+            effort: asString(w.effort),
+            tier: asString(w.tier),
+          })),
+        series: asArray(row.series)
+          .map(asRecord)
+          .map((p) => ({
+            at: asString(p.at),
+            models: asArray(p.models)
+              .map(asRecord)
+              .map((m) => ({
+                model: asString(m.model),
+                tokens: asNumber(m.tokens) ?? 0,
+                cost: asNumber(m.cost_usd) ?? 0,
+              })),
+          })),
+      })),
+    benchmarks: asArray(data.benchmarks)
+      .map(asRecord)
+      .map((row) => ({
+        window: (row.window === 'session' ? 'session' : 'weekly') as QuotaWindow,
+        provider: asString(row.provider),
+        plan: asString(row.plan),
+        model: asString(row.model),
+        effort: asString(row.effort),
+        tier: asString(row.tier),
+        requestsPerWindow: asNumber(row.requests_per_window),
+      })),
+  };
+};
+
+export type AccountUsageReport = ReturnType<typeof normalizeAccountUsage>;
+export type AccountUsage = AccountUsageReport['accounts'][number];
+export type UsageBenchmark = AccountUsageReport['benchmarks'][number];
 
 export interface KeyUsage {
   keyId: string;
@@ -731,10 +821,8 @@ export const tprApi = {
     provider: string,
     body: { delay_minutes: number; stagger_minutes: number; account: string }
   ) => apiClient.post(`${BASE}/router/windows/start`, body, providerParam(provider)),
-  routerScheduleWindow: (
-    provider: string,
-    body: { account: string; at: string; daily: boolean }
-  ) => apiClient.post(`${BASE}/router/windows/schedule`, body, providerParam(provider)),
+  routerScheduleWindow: (provider: string, body: { account: string; at: string; daily: boolean }) =>
+    apiClient.post(`${BASE}/router/windows/schedule`, body, providerParam(provider)),
   routerCancelWindows: (provider: string, body: { id?: string; account?: string }) =>
     apiClient.post(`${BASE}/router/windows/cancel`, body, providerParam(provider)),
   routerPause: (provider: string, body: { minutes: number; auto_resume_minutes: number }) =>
@@ -760,6 +848,14 @@ export const tprApi = {
     normalizeAlertEvents(await apiClient.get(`${BASE}/alerts/events`, { params: { limit } })),
 
   health: async () => normalizeHealth(await apiClient.get(`${BASE}/health/accounts`)),
+
+  usageAccounts: async (params: {
+    from: string;
+    to: string;
+    bucket: 'hour' | 'day';
+    offset: number;
+    quota: 0 | 1;
+  }) => normalizeAccountUsage(await apiClient.get(`${BASE}/usage/accounts`, { params })),
 
   usageKeys: async (params: { from: string; to: string; bucket: 'hour' | 'day' }) =>
     normalizeUsage(await apiClient.get(`${BASE}/usage/keys`, { params })),
@@ -791,7 +887,10 @@ export const tprApi = {
     );
     return response.data as Blob;
   },
-  restore: (file: File, passphrase: string): Promise<{ restart_required?: boolean } | undefined> => {
+  restore: (
+    file: File,
+    passphrase: string
+  ): Promise<{ restart_required?: boolean } | undefined> => {
     const form = new FormData();
     form.append('file', file);
     form.append('passphrase', passphrase);

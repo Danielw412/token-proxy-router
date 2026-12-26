@@ -26,18 +26,90 @@ interface AccountSeed {
 }
 
 const CLAUDE_ACCOUNTS: AccountSeed[] = [
-  { id: 'claude-alice', label: 'Alice', email: 'alice@example.com', plan: 'max', weight: 1, remaining: 91, resetInHours: 46 },
-  { id: 'claude-bob', label: 'Bob', email: 'bob@example.com', plan: 'max', weight: 1, remaining: 96, resetInHours: 70 },
-  { id: 'claude-carol', label: 'Carol', email: 'carol@example.com', plan: 'max', weight: 1, remaining: 88, resetInHours: 94 },
-  { id: 'claude-dana', label: 'Dana', email: 'dana@example.com', plan: 'pro', weight: 1, remaining: 100, resetInHours: 118 },
-  { id: 'claude-erin', label: 'Erin', email: 'erin@example.com', plan: 'pro', weight: 1, remaining: 94, resetInHours: 142 },
-  { id: 'claude-frank', label: 'Frank', email: 'frank@example.com', plan: 'pro', weight: 1, remaining: 86, resetInHours: 16 },
+  {
+    id: 'claude-alice',
+    label: 'Alice',
+    email: 'alice@example.com',
+    plan: 'max',
+    weight: 1,
+    remaining: 91,
+    resetInHours: 46,
+  },
+  {
+    id: 'claude-bob',
+    label: 'Bob',
+    email: 'bob@example.com',
+    plan: 'max',
+    weight: 1,
+    remaining: 96,
+    resetInHours: 70,
+  },
+  {
+    id: 'claude-carol',
+    label: 'Carol',
+    email: 'carol@example.com',
+    plan: 'max',
+    weight: 1,
+    remaining: 88,
+    resetInHours: 94,
+  },
+  {
+    id: 'claude-dana',
+    label: 'Dana',
+    email: 'dana@example.com',
+    plan: 'pro',
+    weight: 1,
+    remaining: 100,
+    resetInHours: 118,
+  },
+  {
+    id: 'claude-erin',
+    label: 'Erin',
+    email: 'erin@example.com',
+    plan: 'pro',
+    weight: 1,
+    remaining: 94,
+    resetInHours: 142,
+  },
+  {
+    id: 'claude-frank',
+    label: 'Frank',
+    email: 'frank@example.com',
+    plan: 'pro',
+    weight: 1,
+    remaining: 86,
+    resetInHours: 16,
+  },
 ];
 
 const CODEX_ACCOUNTS: AccountSeed[] = [
-  { id: 'codex-alice', label: 'Alice', email: 'alice@example.com', plan: 'pro', weight: 1, remaining: 96, resetInHours: 167 },
-  { id: 'codex-grace', label: 'Grace', email: 'grace@example.com', plan: 'plus', weight: 1, remaining: 85, resetInHours: 167 },
-  { id: 'codex-heidi', label: 'Heidi', email: 'heidi@example.com', plan: 'pro max', weight: 2.5, remaining: 96, resetInHours: 167 },
+  {
+    id: 'codex-alice',
+    label: 'Alice',
+    email: 'alice@example.com',
+    plan: 'pro',
+    weight: 1,
+    remaining: 96,
+    resetInHours: 167,
+  },
+  {
+    id: 'codex-grace',
+    label: 'Grace',
+    email: 'grace@example.com',
+    plan: 'plus',
+    weight: 1,
+    remaining: 85,
+    resetInHours: 167,
+  },
+  {
+    id: 'codex-heidi',
+    label: 'Heidi',
+    email: 'heidi@example.com',
+    plan: 'pro max',
+    weight: 2.5,
+    remaining: 96,
+    resetInHours: 167,
+  },
 ];
 
 /** Each account's 5-hour window, shared by the router and quota fixtures so they agree. */
@@ -143,7 +215,7 @@ const buildProjection = (shape: PoolShape, now: number, to: number, future: stri
   });
 
   const remaining = shape.accounts.reduce(
-    (sum, account) => sum + (account.remaining * account.weight),
+    (sum, account) => sum + account.remaining * account.weight,
     0
   );
   const projected: Array<{ at: string; percent: number }> = [{ at: iso(now), percent: remaining }];
@@ -196,7 +268,10 @@ const sessionShape = (shape: PoolShape, now: number): PoolShape => {
     burnPerHour,
     recordedShape: (at, emit) => {
       for (let step = 36; step >= 0; step--) {
-        emit(at - step * HOUR / 12, remaining + step * burnPerHour / 12 - Math.floor(step / 15) * 70);
+        emit(
+          at - (step * HOUR) / 12,
+          remaining + (step * burnPerHour) / 12 - Math.floor(step / 15) * 70
+        );
       }
     },
   };
@@ -332,19 +407,22 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
     const reserve = state?.reserve ?? (seeds.length ? [seeds[seeds.length - 1].id] : []);
     const disabled = state?.disabled ?? [];
     const limitedIds = new Set(
-      seeds.filter((seed, index) => {
-        const limit = state?.limits?.[seed.id];
-        return limit && (
-          (limit.short > 0 && fiveHour[index].remaining <= limit.short) ||
-          (limit.long > 0 && seed.remaining <= limit.long)
-        );
-      }).map((seed) => seed.id)
+      seeds
+        .filter((seed, index) => {
+          const limit = state?.limits?.[seed.id];
+          return (
+            limit &&
+            ((limit.short > 0 && fiveHour[index].remaining <= limit.short) ||
+              (limit.long > 0 && seed.remaining <= limit.long))
+          );
+        })
+        .map((seed) => seed.id)
     );
     const routing = !limitedIds.has(selected)
       ? selected
       : mode === 'manual' && state?.fallback === 'strict'
         ? ''
-        : seeds.find(({ id }) => !limitedIds.has(id) && !disabled.includes(id))?.id ?? '';
+        : (seeds.find(({ id }) => !limitedIds.has(id) && !disabled.includes(id))?.id ?? '');
     const accounts = seeds.map((seed, index) => {
       const short = fiveHour[index].remaining;
       const off = disabled.includes(seed.id);
@@ -361,7 +439,11 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
         active: seed.id === routing,
         pinned: mode === 'manual' && seed.id === selected,
         short: { remaining_percent: short, window_minutes: 300, reset_at: fiveHour[index].resetAt },
-        long: { remaining_percent: seed.remaining, window_minutes: 10080, reset_at: iso(now + seed.resetInHours * HOUR) },
+        long: {
+          remaining_percent: seed.remaining,
+          window_minutes: 10080,
+          reset_at: iso(now + seed.resetInHours * HOUR),
+        },
         observed_at: iso(now - 3 * 60_000),
         sessions: seed.id === routing ? 2 : index === 1 ? 1 : 0,
         warm_sessions: seed.id === routing ? 2 : 0,
@@ -386,17 +468,42 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
           ? 'Most weekly quota left, and its 5-hour window is open.'
           : 'Keeps conversations on the account that started them.'),
       routing,
-      routing_note: limitedIds.has(selected) ? 'Account usage limit reached' :
-        state?.reason ??
-        (provider === 'claude'
-          ? 'Most weekly quota left, and its 5-hour window is open.'
-          : 'Keeps conversations on the account that started them.'),
+      routing_note: limitedIds.has(selected)
+        ? 'Account usage limit reached'
+        : (state?.reason ??
+          (provider === 'claude'
+            ? 'Most weekly quota left, and its 5-hour window is open.'
+            : 'Keeps conversations on the account that started them.')),
       accounts,
       sessions: seeds.length
         ? [
-            { id: `${provider}-session-1`, account: routing, label: seeds[0].label, bound_at: iso(now - 42 * 60_000), last_seen: iso(now - 60_000), requests: 118, state: 'busy' },
-            { id: `${provider}-session-2`, account: routing, label: seeds[0].label, bound_at: iso(now - 11 * 60_000), last_seen: iso(now - 4 * 60_000), requests: 37, state: 'warm' },
-            { id: `${provider}-session-3`, account: seeds[1]?.id ?? routing, label: seeds[1]?.label ?? seeds[0].label, bound_at: iso(now - 3 * HOUR), last_seen: iso(now - 80 * 60_000), requests: 12, state: 'cold' },
+            {
+              id: `${provider}-session-1`,
+              account: routing,
+              label: seeds[0].label,
+              bound_at: iso(now - 42 * 60_000),
+              last_seen: iso(now - 60_000),
+              requests: 118,
+              state: 'busy',
+            },
+            {
+              id: `${provider}-session-2`,
+              account: routing,
+              label: seeds[0].label,
+              bound_at: iso(now - 11 * 60_000),
+              last_seen: iso(now - 4 * 60_000),
+              requests: 37,
+              state: 'warm',
+            },
+            {
+              id: `${provider}-session-3`,
+              account: seeds[1]?.id ?? routing,
+              label: seeds[1]?.label ?? seeds[0].label,
+              bound_at: iso(now - 3 * HOUR),
+              last_seen: iso(now - 80 * 60_000),
+              requests: 12,
+              state: 'cold',
+            },
           ]
         : [],
       session_count: seeds.length ? 3 : 0,
@@ -427,21 +534,53 @@ export const routerPools = (now: number, zero = false, mutable?: RouterMutable) 
       },
       history: seeds.length
         ? [
-            { at: iso(now - 40 * 60_000), kind: 'reset', to: seeds[0].id, reason: `${seeds[0].label}: used a banked reset before it expired (expiring ${new Date(now - 10 * 60_000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })})` },
-            { at: iso(now - 3 * HOUR), kind: 'switch', from: seeds[1]?.id ?? '', to: seeds[0].id, reason: 'Below the 15% switch threshold.' },
-            { at: iso(now - 20 * HOUR), kind: 'switch', from: seeds[0].id, to: seeds[1]?.id ?? '', reason: 'Hit a 5-hour limit.' },
+            {
+              at: iso(now - 40 * 60_000),
+              kind: 'reset',
+              to: seeds[0].id,
+              reason: `${seeds[0].label}: used a banked reset before it expired (expiring ${new Date(now - 10 * 60_000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })})`,
+            },
+            {
+              at: iso(now - 3 * HOUR),
+              kind: 'switch',
+              from: seeds[1]?.id ?? '',
+              to: seeds[0].id,
+              reason: 'Below the 15% switch threshold.',
+            },
+            {
+              at: iso(now - 20 * HOUR),
+              kind: 'switch',
+              from: seeds[0].id,
+              to: seeds[1]?.id ?? '',
+              reason: 'Hit a 5-hour limit.',
+            },
             { at: iso(now - 2 * DAY), kind: 'start', to: seeds[0].id, reason: 'Server started.' },
           ]
         : [],
       pause: state?.paused
-        ? { since: iso(now - 2 * 60_000), until: iso(now + 18 * 60_000), auto_resume_minutes: 20, next_auto_resume: iso(now + 18 * 60_000) }
+        ? {
+            since: iso(now - 2 * 60_000),
+            until: iso(now + 18 * 60_000),
+            auto_resume_minutes: 20,
+            next_auto_resume: iso(now + 18 * 60_000),
+          }
         : null,
       slowdown: { seconds: state?.slowdown ?? 0 },
       waiting: state?.paused ? 2 : 0,
       windows: seeds.map((seed, index) => {
-        const plans = state?.plans?.filter((plan) => plan.account === seed.id) ?? (index === 2
-          ? [{ id: `${provider}-plan-${index}`, account: seed.id, at: iso(now + 2 * HOUR), daily: true, source: 'manual' }]
-          : []);
+        const plans =
+          state?.plans?.filter((plan) => plan.account === seed.id) ??
+          (index === 2
+            ? [
+                {
+                  id: `${provider}-plan-${index}`,
+                  account: seed.id,
+                  at: iso(now + 2 * HOUR),
+                  daily: true,
+                  source: 'manual',
+                },
+              ]
+            : []);
         return {
           account: seed.id,
           label: seed.label,
@@ -538,7 +677,11 @@ export const usageKeys = (now: number, from: number, to: number, bucket: string,
     const series: Array<{ at: string; requests: number; total_tokens: number }> = [];
     for (let at = from; at <= Math.min(to, now); at += step) {
       const requests = Math.round(random() * scale);
-      series.push({ at: iso(at), requests, total_tokens: requests * Math.round(1800 + random() * 2400) });
+      series.push({
+        at: iso(at),
+        requests,
+        total_tokens: requests * Math.round(1800 + random() * 2400),
+      });
     }
     return series;
   };
@@ -557,9 +700,21 @@ export const usageKeys = (now: number, from: number, to: number, bucket: string,
       cached_tokens: Math.round(tokens * 0.18),
       last_used_at: iso(now - seed * 1000),
       models: [
-        { model: 'claude-sonnet-5-5', requests: Math.round(requests * 0.6), total_tokens: Math.round(tokens * 0.55) },
-        { model: 'gpt-5.1-codex', requests: Math.round(requests * 0.3), total_tokens: Math.round(tokens * 0.33) },
-        { model: 'claude-opus-5-5', requests: Math.round(requests * 0.1), total_tokens: Math.round(tokens * 0.12) },
+        {
+          model: 'claude-sonnet-5-5',
+          requests: Math.round(requests * 0.6),
+          total_tokens: Math.round(tokens * 0.55),
+        },
+        {
+          model: 'gpt-5.1-codex',
+          requests: Math.round(requests * 0.3),
+          total_tokens: Math.round(tokens * 0.33),
+        },
+        {
+          model: 'claude-opus-5-5',
+          requests: Math.round(requests * 0.1),
+          total_tokens: Math.round(tokens * 0.12),
+        },
       ],
       series,
     };
@@ -578,16 +733,53 @@ export const alertEvents = (now: number, zero = false) => ({
   active: zero
     ? []
     : [
-        { key: 'account_failing:claude-frank', kind: 'account_failing', provider: 'claude', account: 'claude-frank', message: 'Frank is failing: session token was revoked.', since: iso(now - 26 * 60_000) },
-        { key: 'pool_empty:codex', kind: 'pool_empty_soon', provider: 'codex', message: 'Codex pool empties in about 5 hours at the current burn.', since: iso(now - 40 * 60_000) },
+        {
+          key: 'account_failing:claude-frank',
+          kind: 'account_failing',
+          provider: 'claude',
+          account: 'claude-frank',
+          message: 'Frank is failing: session token was revoked.',
+          since: iso(now - 26 * 60_000),
+        },
+        {
+          key: 'pool_empty:codex',
+          kind: 'pool_empty_soon',
+          provider: 'codex',
+          message: 'Codex pool empties in about 5 hours at the current burn.',
+          since: iso(now - 40 * 60_000),
+        },
       ],
   events: zero
     ? []
     : [
-        { at: iso(now - 26 * 60_000), kind: 'account_failing', provider: 'claude', account: 'claude-frank', message: 'Frank is failing: session token was revoked.' },
-        { at: iso(now - 5 * HOUR), kind: 'account_low', provider: 'claude', account: 'claude-frank', message: 'Frank dropped below 10% weekly quota.' },
-        { at: iso(now - 26 * HOUR), kind: 'reset', provider: 'codex', account: 'codex-grace', message: 'Grace reset: +100%.' },
-        { at: iso(now - 50 * HOUR), kind: 'test', provider: '', account: '', message: 'Test notification sent to Phone.' },
+        {
+          at: iso(now - 26 * 60_000),
+          kind: 'account_failing',
+          provider: 'claude',
+          account: 'claude-frank',
+          message: 'Frank is failing: session token was revoked.',
+        },
+        {
+          at: iso(now - 5 * HOUR),
+          kind: 'account_low',
+          provider: 'claude',
+          account: 'claude-frank',
+          message: 'Frank dropped below 10% weekly quota.',
+        },
+        {
+          at: iso(now - 26 * HOUR),
+          kind: 'reset',
+          provider: 'codex',
+          account: 'codex-grace',
+          message: 'Grace reset: +100%.',
+        },
+        {
+          at: iso(now - 50 * HOUR),
+          kind: 'test',
+          provider: '',
+          account: '',
+          message: 'Test notification sent to Phone.',
+        },
       ],
 });
 
@@ -645,7 +837,8 @@ const recentRequests = (now: number, seed: number) => {
   return Array.from({ length: 20 }, (_, index) => {
     const start = new Date(now - (20 - index) * 10 * 60_000);
     const end = new Date(start.getTime() + 10 * 60_000);
-    const label = (date: Date) => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+    const label = (date: Date) =>
+      `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
     return {
       time: `${label(start)}-${label(end)}`,
       success: Math.round(random() * 9),
@@ -684,17 +877,41 @@ export const authFiles = (now: number, zero = false) => ({
     ? []
     : [
         ...CLAUDE_ACCOUNTS.map((account, index) =>
-          authFile('claude', account, now, index, index === 5 ? { unavailable: true, message: 'Session token was revoked.' } : {})
+          authFile(
+            'claude',
+            account,
+            now,
+            index,
+            index === 5 ? { unavailable: true, message: 'Session token was revoked.' } : {}
+          )
         ),
         ...CODEX_ACCOUNTS.map((account, index) => authFile('codex', account, now, index + 6)),
-        authFile('xai', { id: 'xai-judy', label: 'Judy', email: 'judy@example.com', plan: '', weight: 1, remaining: 80, resetInHours: 1 }, now, 10),
+        authFile(
+          'xai',
+          {
+            id: 'xai-judy',
+            label: 'Judy',
+            email: 'judy@example.com',
+            plan: '',
+            weight: 1,
+            remaining: 80,
+            resetInHours: 1,
+          },
+          now,
+          10
+        ),
       ],
 });
 
 export const configJson = (zero = false) => ({
   server: { host: '127.0.0.1', port: 8317 },
   observability: {
-    logs: { debug: false, 'logging-to-file': true, 'request-log': false, 'logs-max-total-size-mb': 512 },
+    logs: {
+      debug: false,
+      'logging-to-file': true,
+      'request-log': false,
+      'logs-max-total-size-mb': 512,
+    },
   },
   access: { 'api-keys': zero ? [] : ['sk-demo-a1b2c3d4', 'sk-demo-e5f6a7b8'] },
   routing: {
@@ -732,3 +949,283 @@ export const logLines = (now: number) =>
     const level = status === 200 ? 'INFO' : 'WARN';
     return `[${at}] [${level}] [gin_logger.go:92] ${status} | ${(index % 7) + 1}.2s | 127.0.0.1 | POST "/v1/messages" | claude-sonnet-5-5`;
   });
+
+interface UsageSeed {
+  seed: AccountSeed;
+  number: number;
+  plan: string;
+  planName: string;
+  price: number;
+  /** What a full window is worth at API prices. */
+  weekly: number;
+  session: number | null;
+  /** Percent of each running window already used, and percent used per hour. */
+  used: { weekly: number; session: number };
+  burn: { weekly: number; session: number };
+  outside: number;
+  workloads: Array<[model: string, effort: string, tier: string, perDay: number]>;
+}
+
+/** Input, cache read, cache write, output: tokens per request, then price per million. */
+const USAGE_MODELS: Record<string, { tokens: number[]; price: number[]; ms: number }> = {
+  'claude-opus-5-6': { tokens: [900, 96000, 3100, 900], price: [4, 0.2, 5, 20], ms: 17000 },
+  'claude-sonnet-5-6': { tokens: [800, 71000, 2600, 820], price: [2, 0.1, 2.5, 10], ms: 12000 },
+  'claude-fable-5-2': { tokens: [1200, 118000, 4100, 1500], price: [8, 0.2, 10, 40], ms: 31000 },
+  'gpt-6.3-astra': { tokens: [2900, 88000, 0, 760], price: [8, 0.4, 10, 40], ms: 14000 },
+  'gpt-6.2-sol': { tokens: [3300, 82000, 0, 840], price: [2, 0.1, 2.5, 10], ms: 9000 },
+  'gpt-6.1-terra': { tokens: [2100, 41000, 0, 520], price: [1, 0.05, 1.25, 5], ms: 6000 },
+};
+const EFFORT_SCALE: Record<string, number> = {
+  low: 0.6,
+  medium: 0.78,
+  high: 1,
+  xhigh: 1.55,
+  max: 3.1,
+};
+
+const USAGE_SEEDS: UsageSeed[] = [
+  {
+    seed: CLAUDE_ACCOUNTS[0],
+    number: 1,
+    plan: 'max20',
+    planName: 'Max 20x',
+    price: 200,
+    weekly: 2700,
+    session: 410,
+    used: { weekly: 44, session: 31 },
+    burn: { weekly: 0.31, session: 26 },
+    outside: 0,
+    workloads: [
+      ['claude-opus-5-6', 'high', 'default', 2300],
+      ['claude-opus-5-6', 'xhigh', 'default', 620],
+      ['claude-opus-5-6', 'medium', 'default', 700],
+      ['claude-fable-5-2', 'high', 'default', 260],
+    ],
+  },
+  {
+    seed: CLAUDE_ACCOUNTS[1],
+    number: 2,
+    plan: 'max5',
+    planName: 'Max 5x',
+    price: 100,
+    weekly: 1350,
+    session: 205,
+    used: { weekly: 78, session: 64 },
+    burn: { weekly: 0.72, session: 14 },
+    outside: 3.4,
+    workloads: [
+      ['claude-opus-5-6', 'high', 'default', 1500],
+      ['claude-sonnet-5-6', 'high', 'default', 1900],
+      ['claude-sonnet-5-6', 'medium', 'default', 1150],
+    ],
+  },
+  {
+    seed: CODEX_ACCOUNTS[0],
+    number: 1,
+    plan: 'pro',
+    planName: 'Pro',
+    price: 200,
+    weekly: 1096,
+    session: null,
+    used: { weekly: 27, session: 0 },
+    burn: { weekly: 0.4, session: 0 },
+    outside: 0,
+    workloads: [
+      ['gpt-6.3-astra', 'high', 'default', 820],
+      ['gpt-6.3-astra', 'medium', 'default', 540],
+      ['gpt-6.2-sol', 'high', 'default', 2100],
+      ['gpt-6.2-sol', 'low', 'default', 900],
+    ],
+  },
+  {
+    seed: CODEX_ACCOUNTS[1],
+    number: 2,
+    plan: 'plus',
+    planName: 'Plus',
+    price: 20,
+    weekly: 99,
+    session: 24,
+    used: { weekly: 9, session: 12 },
+    burn: { weekly: 0.05, session: 3 },
+    outside: 0,
+    workloads: [
+      ['gpt-6.1-terra', 'medium', 'default', 210],
+      ['gpt-6.2-sol', 'high', 'default', 6],
+    ],
+  },
+];
+
+type UsageWindowName = 'weekly' | 'session';
+
+/** Every figure derives from the same requests and prices, so the page's sums agree. */
+export function usageAccounts(from: number, to: number, hourly: boolean, zero = false, offset = 0) {
+  const step = hourly ? HOUR : DAY;
+  const round = (value: number, places = 4) => Number(value.toFixed(places));
+  const counts = (model: string, effort: string, requests: number) => {
+    const { tokens, price, ms } = USAGE_MODELS[model];
+    const scale = EFFORT_SCALE[effort];
+    const [input, read, created, output] = [
+      tokens[0],
+      tokens[1],
+      tokens[2] * scale,
+      tokens[3] * scale,
+    ].map((n) => Math.round(n * requests));
+    const cost = [input, read, created, output].reduce(
+      (sum, n, i) => sum + (n * price[i]) / 1e6,
+      0
+    );
+    return {
+      requests,
+      failures: Math.floor(requests / 900),
+      input_tokens: input,
+      output_tokens: output,
+      cache_read_tokens: read,
+      cache_creation_tokens: created,
+      reasoning_tokens: Math.round(output * 0.45),
+      total_tokens: input + read + created + output,
+      duration_ms: Math.round(ms * scale * requests),
+      cost_usd: round(cost),
+      unpriced_tokens: 0,
+    };
+  };
+  type Counts = ReturnType<typeof counts>;
+  const sum = (rows: Counts[]) =>
+    rows.reduce(
+      (total, row) => {
+        for (const key of Object.keys(row) as Array<keyof Counts>)
+          total[key] = round(total[key] + row[key]);
+        return total;
+      },
+      counts('gpt-6.1-terra', 'low', 0)
+    );
+
+  const benchmarks: object[] = [];
+  const accounts = (zero ? [] : USAGE_SEEDS).map((account, index) => {
+    const { seed } = account;
+    const provider = seed.id.split('-')[0];
+    const random = seeded(4712 + index);
+    const slots: number[] = [];
+    for (let at = Math.floor((from + offset) / step) * step - offset; at <= to; at += step)
+      slots.push(at);
+    const perSlot = account.workloads.map(([model, effort, , perDay]) =>
+      slots.map((at) => {
+        const weekday = new Date(at + offset).getUTCDay();
+        const share = Math.min(to, at + step) - Math.max(from, at);
+        const quiet = weekday === 0 || weekday === 6 ? 0.45 : 1;
+        return counts(
+          model,
+          effort,
+          Math.round(((perDay * share) / DAY) * quiet * (0.55 + random() * 0.9))
+        );
+      })
+    );
+    const workloads = account.workloads.map(([model, effort, tier], i) => ({
+      model,
+      effort,
+      tier,
+      ...sum(perSlot[i]),
+    }));
+    const total = sum(workloads.map(({ model: _m, effort: _e, tier: _t, ...rest }) => rest));
+
+    const report = (name: UsageWindowName) => {
+      const value = account[name];
+      if (!value) return null;
+      const used = account.used[name];
+      const resetAt =
+        name === 'weekly' ? to + seed.resetInHours * HOUR * 0.6 : to + (1.4 + index * 0.6) * HOUR;
+      const left = 100 - used;
+      const spare = left - account.burn[name] * ((resetAt - to) / HOUR);
+      const costs = new Map<string, number>();
+      workloads.forEach((w) => costs.set(w.model, (costs.get(w.model) ?? 0) + w.cost_usd));
+      const known = index !== 3;
+      if (known) {
+        workloads.forEach((w, i) => {
+          const jitter = 0.94 + ((i * 37 + index * 11) % 13) / 100;
+          const matched = Math.min(1, (400 / Math.max(1, (100 * total.cost_usd) / value)) * 0.92);
+          const percent = ((100 * w.cost_usd) / value) * matched * jitter;
+          const per = percent >= 1 ? 100 / percent : null;
+          benchmarks.push({
+            window: name,
+            provider,
+            plan: account.plan,
+            plan_name: account.planName,
+            plan_price_usd: account.price,
+            accounts: 1,
+            model: w.model,
+            effort: w.effort,
+            tier: w.tier,
+            requests: Math.round(w.requests * matched),
+            total_tokens: Math.round(w.total_tokens * matched),
+            duration_ms: Math.round(w.duration_ms * matched),
+            cost_usd: round(w.cost_usd * matched),
+            unpriced_tokens: 0,
+            percent: round(percent, 2),
+            solo_percent: round(percent * 0.6, 2),
+            requests_per_window: per && Math.round(w.requests * matched * per),
+            tokens_per_window: per && Math.round(w.total_tokens * matched * per),
+            hours_per_window: per && round((w.duration_ms * matched * per) / HOUR, 1),
+            cost_per_window_usd: per && round(w.cost_usd * matched * per, 2),
+          });
+        });
+      }
+      return {
+        remaining_percent: left,
+        reset_at: iso(resetAt),
+        window_minutes: name === 'weekly' ? 10080 : 300,
+        stale: false,
+        burn_per_hour: account.burn[name],
+        projected_percent: Math.max(0, round(spare, 1)),
+        empty_at: spare < 0 ? iso(to + (left / account.burn[name]) * HOUR) : null,
+        current: {
+          since: iso(resetAt - (name === 'weekly' ? 7 * DAY : 5 * HOUR)),
+          used_percent: used,
+          models: known
+            ? [...costs]
+                .sort((a, b) => b[1] - a[1])
+                .map(([model, cost]) => ({
+                  model,
+                  percent: round(((used - account.outside) * cost) / total.cost_usd, 1),
+                }))
+            : [],
+          unattributed_percent: known ? account.outside : used,
+        },
+        used_percent: known ? round((100 * total.cost_usd) / value, 1) : null,
+        samples: known ? 640 : 1,
+        remaining_cost_usd: known ? round((value * left) / 100, 2) : null,
+      };
+    };
+    return {
+      provider,
+      id: seed.id,
+      number: account.number,
+      usable: true,
+      label: seed.label,
+      email: seed.email,
+      plan: account.plan,
+      plan_name: account.planName,
+      plan_price_usd: account.price,
+      ...total,
+      weekly: report('weekly'),
+      session: report('session'),
+      workloads,
+      series: slots.map((at, slot) => {
+        const models = new Map<string, { model: string; tokens: number; cost_usd: number }>();
+        account.workloads.forEach(([model], i) => {
+          const row = models.get(model) ?? { model, tokens: 0, cost_usd: 0 };
+          row.tokens += perSlot[i][slot].total_tokens;
+          row.cost_usd = round(row.cost_usd + perSlot[i][slot].cost_usd);
+          models.set(model, row);
+        });
+        return { at: iso(at), models: [...models.values()] };
+      }),
+    };
+  });
+  return {
+    from: iso(from),
+    to: iso(to),
+    now: iso(to),
+    prices_as_of: '2026-12-26',
+    accounts,
+    benchmarks,
+  };
+}

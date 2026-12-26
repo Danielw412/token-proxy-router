@@ -13,6 +13,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/router"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/router/engine"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/tpr/store"
+	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/usage"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -55,9 +56,12 @@ type Service struct {
 	router *router.Router
 	now    func() time.Time
 
-	mu      sync.Mutex
-	last    map[accountKey]store.Sample
-	pending []store.SampleRecord
+	mu           sync.Mutex
+	last         map[accountKey]store.Sample
+	pending      []store.SampleRecord
+	usagePending map[store.AccountMinute]store.UsageCounts
+	flushMu      sync.Mutex
+	stopped      atomic.Bool
 
 	cacheMu     sync.Mutex
 	sampleCache map[string]sampleCacheEntry
@@ -93,6 +97,7 @@ func Start(st *store.Store, r *router.Router) *Service {
 	s := New(st, r, time.Now)
 	s.restoreLast()
 	r.AddObserver(s.Observe)
+	usage.RegisterNamedPlugin("tpr-account-usage", s)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
 	go s.loop(ctx)
@@ -102,6 +107,7 @@ func Start(st *store.Store, r *router.Router) *Service {
 
 // Stop writes what is pending and stops the background loop.
 func (s *Service) Stop() {
+	s.stopped.Store(true)
 	current.CompareAndSwap(s, nil)
 	if s.cancel != nil {
 		s.cancel()
@@ -203,6 +209,9 @@ func windowChanged(a, b *store.WindowSample) bool {
 
 // Flush writes buffered samples. A failed write keeps them for the next try.
 func (s *Service) Flush() {
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
+	s.flushUsage()
 	s.mu.Lock()
 	pending := s.pending
 	s.pending = nil

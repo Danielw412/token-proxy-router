@@ -14,6 +14,7 @@ import { PluginsPage } from '@/features/plugins/PluginsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { LogsPage } from '@/features/logs/LogsPage';
 import { SystemPage } from '@/pages/SystemPage';
+import { AccountUsagePage } from '@/features/usage/AccountUsagePage';
 import { TrafficPage } from '@/features/usage/TrafficPage';
 import { UsagePage } from '@/features/usage/UsagePage';
 import { useAuthStore } from '@/stores';
@@ -44,6 +45,7 @@ const createMainRoutes = (supportsPlugin: boolean) => [
   { path: '/routing', element: <RouterPage /> },
   { path: '/quota', element: <QuotaPage /> },
   { path: '/traffic', element: <TrafficPage /> },
+  { path: '/account-usage', element: <AccountUsagePage /> },
   { path: '/usage', element: <UsagePage /> },
   { path: '/connect', element: <ConnectPage /> },
   { path: '/alerts', element: <AlertsPage /> },

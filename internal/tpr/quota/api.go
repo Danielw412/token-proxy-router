@@ -21,6 +21,7 @@ func init() {
 }
 
 func registerRoutes(group *gin.RouterGroup) {
+	group.GET("/usage/accounts", handleAccountUsage)
 	g := group.Group("/quota")
 	g.GET("/pools", handlePools)
 	// A wildcard rather than :id, because an auth ID may contain a slash.
@@ -42,8 +43,8 @@ func badRequest(c *gin.Context, msg string) {
 
 // parseRange reads from and to, defaulting to a week either side of now for a
 // chart, and rejecting spans too long to draw.
-func parseRange(c *gin.Context, now time.Time) (from, to time.Time, ok bool) {
-	from, to = now.Add(-defaultSpan), now.Add(defaultSpan)
+func parseRange(c *gin.Context, now, defaultTo time.Time) (from, to time.Time, ok bool) {
+	from, to = now.Add(-defaultSpan), defaultTo
 	if raw := strings.TrimSpace(c.Query("from")); raw != "" {
 		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
@@ -77,7 +78,7 @@ func handlePools(c *gin.Context) {
 		return
 	}
 	now := s.now()
-	from, to, ok := parseRange(c, now)
+	from, to, ok := parseRange(c, now, now.Add(defaultSpan))
 	if !ok {
 		return
 	}
@@ -135,13 +136,9 @@ func handleHistory(c *gin.Context) {
 		return
 	}
 	now := s.now()
-	from, to, ok := parseRange(c, now)
+	from, to, ok := parseRange(c, now, now)
 	if !ok {
 		return
-	}
-	if c.Query("to") == "" {
-		// A history ends at now unless asked otherwise, unlike a chart's range.
-		to = now
 	}
 	window, okWindow := normalizeWindow(c.Query("window"))
 	if !okWindow {

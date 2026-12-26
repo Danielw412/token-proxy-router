@@ -54,14 +54,22 @@
       font-size: 20px;
     }
 
+    // One row of tabs right under the title, then what they apply to.
     nav {
-      order: 1;
+      flex-wrap: nowrap;
       width: 100%;
-      column-gap: 14px;
+      column-gap: 10px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      white-space: nowrap;
     }
 
     a {
-      font-size: 13px;
+      font-size: 12.5px;
     }
+  }
+
+  .actions {
+    margin-left: 0;
   }
 }
