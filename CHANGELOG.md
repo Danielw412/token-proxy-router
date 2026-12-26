@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.0.19
 
 ### Added
 
@@ -24,6 +24,9 @@
   stay fast while builds or agents use every CPU. The server applies it at the next start after an
   update, unless you set a weight yourself. On Windows the server runs at above-normal priority.
 - Saving the routing state takes half as long and no longer holds up requests.
+- Synced upstream server v8.1.38. Upstream's changes include an adjustable minimum version for
+  native Claude clients, refusal details that stay in streamed replies, quota readings that
+  survive turning an account off and on, and translator fixes. The panel is unchanged.
 
 ## v1.0.18
 
