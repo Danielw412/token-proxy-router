@@ -433,7 +433,7 @@ func (h *BaseAPIHandler) streamWithPluginExecutor(ctx context.Context, entryProt
 				}
 				// Re-evaluate each chunk so mid-stream plugin reloads stay correct.
 				// Schema v5+ omits history here.
-				if streamChunkPayloadIncludesHistory(interceptorHost) {
+				if streamChunkPayloadIncludesHistory(interceptorHost, skipInterceptorPluginID) {
 					chunkReq.HistoryChunks = cloneByteSlices(historyChunks)
 				}
 				// Schema v3+ omits bodies here. Only a private snapshot captured synchronously
@@ -477,7 +477,7 @@ func (h *BaseAPIHandler) streamWithPluginExecutor(ctx context.Context, entryProt
 			}
 			chunkIsTerminal := !terminalDelivered && helps.ObservePluginExecutorTerminalChunk(payload, &terminalBuf)
 			var historyPayload []byte
-			if streamInterceptorsActive && streamChunkPayloadIncludesHistory(interceptorHost) {
+			if streamInterceptorsActive && streamChunkPayloadIncludesHistory(interceptorHost, skipInterceptorPluginID) {
 				historyPayload = cloneBytes(payload)
 			}
 			select {
@@ -767,7 +767,7 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 			}
 			// Re-evaluate each chunk so mid-stream plugin reloads stay correct.
 			// Schema v5+ omits history here.
-			if streamChunkPayloadIncludesHistory(interceptorHost) {
+			if streamChunkPayloadIncludesHistory(interceptorHost, skipInterceptorPluginID) {
 				chunkReq.HistoryChunks = cloneByteSlices(historyChunks)
 			}
 			// Schema v3+ omits bodies here. Only a private snapshot captured synchronously
@@ -1012,7 +1012,7 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 				}
 				return
 			}
-			if streamInterceptorsActive && streamChunkPayloadIncludesHistory(interceptorHost) {
+			if streamInterceptorsActive && streamChunkPayloadIncludesHistory(interceptorHost, skipInterceptorPluginID) {
 				historyChunks = appendStreamInterceptorHistory(historyChunks, bootstrapPayload)
 			}
 		}
@@ -1070,7 +1070,7 @@ func (h *BaseAPIHandler) executeStreamWithAuthManagerFormats(ctx context.Context
 				}
 				return
 			}
-			if streamInterceptorsActive && streamChunkPayloadIncludesHistory(interceptorHost) {
+			if streamInterceptorsActive && streamChunkPayloadIncludesHistory(interceptorHost, skipInterceptorPluginID) {
 				historyChunks = appendStreamInterceptorHistory(historyChunks, payload)
 			}
 		}

@@ -21,8 +21,7 @@ type stubFront struct {
 func (f *stubFront) SetNextScheduler(next PluginScheduler) { f.next = next }
 
 func installedScheduler(m *Manager) PluginScheduler {
-	got, _ := m.snapshotPluginScheduler()
-	return got
+	return m.snapshotPluginSchedulerRef()
 }
 
 func TestSetPluginSchedulerIsUnchangedWithoutAFront(t *testing.T) {
