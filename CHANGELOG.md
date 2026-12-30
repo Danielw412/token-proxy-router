@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.20
+
+### Changed
+
+- Synced upstream server v8.1.41. Upstream's changes include:
+  - Token refreshes back off when an early refresh cannot extend a login, and the time of the
+    last refresh survives a restart.
+  - When every account is cooling down, the reported reset time is the earliest one.
+  - Codex requests stop trying other accounts after a failed compaction summary.
+  - Replies that leave out private events number the remaining events without gaps.
+  - Requests that TPR prepares for Claude match Claude Code 2.1.354 more closely.
+  - Gemini and Antigravity get tool call and signature fixes.
+
+  The panel is unchanged.
+
 ## v1.0.19
 
 ### Added
