@@ -35,8 +35,14 @@ func (f *copyingFront) PickAuth(ctx context.Context, req pluginapi.SchedulerPick
 // borrowingFront makes the same decisions from borrowed data.
 type borrowingFront struct {
 	copyingFront
-	owns string
-	lent []pluginapi.SchedulerPickRequest
+	owns  string
+	lent  []pluginapi.SchedulerPickRequest
+	asked int // how often it was asked with copies instead
+}
+
+func (f *borrowingFront) PickAuth(ctx context.Context, req pluginapi.SchedulerPickRequest) (pluginapi.SchedulerPickResponse, bool, error) {
+	f.asked++
+	return f.copyingFront.PickAuth(ctx, req)
 }
 
 func (f *borrowingFront) Borrows(provider string) bool { return provider == f.owns }
@@ -190,6 +196,9 @@ func TestBorrowedPickMatchesCopies(t *testing.T) {
 				}
 				if provider != "codex" && len(lender.lent) > 0 {
 					t.Fatal("a request of another pool was lent to the front")
+				}
+				if len(lender.lent) > 0 && lender.asked > 0 {
+					t.Fatalf("mixed=%v: the front was asked again after it passed the request on", mixed)
 				}
 				for _, req := range lender.lent {
 					for _, c := range req.Candidates {

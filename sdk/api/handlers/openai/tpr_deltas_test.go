@@ -11,7 +11,7 @@ import (
 // WriteChunk would, whatever came before.
 func TestTPRWriteDeltasMatchesWriteChunk(t *testing.T) {
 	delta := func(kind, text string) string {
-		return "event: " + kind + "\ndata: {\"type\":\"" + kind + "\",\"delta\":\"" + text + "\"}\n\n"
+		return "event: " + kind + "\ndata: {\"type\":\"" + kind + "\",\"sequence_number\":7,\"delta\":\"" + text + "\"}\n\n"
 	}
 	const outputText, arguments = "response.output_text.delta", "response.function_call_arguments.delta"
 	completed := "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"output\":[]}}\n\n"
@@ -24,6 +24,7 @@ func TestTPRWriteDeltasMatchesWriteChunk(t *testing.T) {
 		"a data line without a type": {"data: {\"x\":1}"},
 		"an empty data line":         {"event: x\ndata:"},
 		"the end of the reply":       {completed},
+		"a dropped private event":    {"event: codex.rate_limits\ndata: {\"type\":\"codex.rate_limits\",\"sequence_number\":1}\n\n"},
 		"an error":                   {"event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"boom\"}}\n\n"},
 	} {
 		for _, codex := range []bool{true, false} {

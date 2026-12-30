@@ -2739,7 +2739,7 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
 		if done {
 			return picked, executor, nil
 		}
-		pluginScheduler = next
+		schedulerPlan.scheduler = next
 	}
 	now := time.Now()
 	var (
@@ -3319,7 +3319,7 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
 		if done {
 			return m.tprMixedResult(picked, errTPR)
 		}
-		pluginScheduler = next
+		schedulerPlan.scheduler = next
 	}
 	now := time.Now()
 	var (
