@@ -162,7 +162,7 @@ Every hook is marked `// TPR:`, and `internal/tpr/router/README.md` explains how
 | `internal/logging/requestmeta.go` | Stores attempt `(provider, authID)` on `responseHeadersHolder` and notifies TPR's early response-header observer in `SetResponseHeaders` and `MergeResponseHeaders`. |
 | `internal/logging/tpr_header_observer.go`, `tpr_header_observer_test.go` | New files. Early quota header observer callback for TTFT routing updates. |
 | `internal/runtime/executor/helps/usage_helpers.go` | One call in `NewUsageReporter` tags the attempt context with `(provider, auth.ID)` via `internallogging.SetResponseHeadersAuth`. |
-| `AGENTS.md` | Lists the router's quota polls and alert deliveries among the allowed timeouts. |
+| `AGENTS.md` | Rewritten for TPR. Upstream's coding conventions and the allowed timeouts, including TPR's own, are in `docs/upstream-code.md`. |
 | `go.mod`, `go.sum` | `go.etcd.io/bbolt` is a direct dependency. Upstream lists it as indirect since v8.0.61, for its key-value store, so a merge can conflict on that line: keep it direct, at the newer version. |
 
 After a merge, check that these still hold:
