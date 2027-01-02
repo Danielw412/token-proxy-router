@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Synced upstream server v8.2.0. Upstream's changes include:
+  - Upstream retired its built-in `/v0/management` endpoints, which now answer 404. Only
+    plugin routes remain there. TPR's panel and commands already use `/v8/management`.
+  - Claude conversations link each turn to the right previous one when replies repeat or a
+    request is refused.
+  - Codex and Gemini check a compaction summary before counting its usage.
+  - Codex requests identify as Codex 0.180.0.
+  - Antigravity retries brief 404s with a growing delay.
+
+  The panel is unchanged.
+
 ## v1.0.20
 
 ### Changed

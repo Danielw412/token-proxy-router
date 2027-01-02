@@ -108,14 +108,14 @@ stream hooks, drop the one in the executor (`NewReader` and `Start`) and the res
 | --- | --- |
 | `sdk/cliproxy/executor/types.go` | `StreamChunk.Mark` numbers a chunk for `internal/tpr/stream`. |
 | `internal/runtime/executor/codex_executor_stream.go` | One import. Request: `ExecuteStream` calls `tprDetachInput` before the compaction step, `attach` before the encrypted reasoning check, `relevant` before the request is built, and `logBody` for the request log. Reply: it reads through `tprstream.NewReader`, starts it before the stream loop when events pass through untranslated (`modelOnly`), and marks the chunks it sends. |
-| `internal/runtime/executor/claude_executor_stream.go`, `claude_executor_execute.go` | Request: `reqbody.Track` after `ojson.NewDoc`; `TPRTranslateRequestPair` and `tprSignAnthropicMessagesBody` replace upstream's calls; `headerBody` from `reqbody.ForHeaders` replaces `bodyForUpstream` where settings are read (five places), never where the body is sent; `TPRShared` on the request log. Reply, only in `claude_executor_stream.go`: the same as for Codex, in the branch that forwards Claude's events to a Claude client. |
+| `internal/runtime/executor/claude_executor_stream.go`, `claude_executor_execute.go` | Request: `reqbody.Track` after `ojson.NewDoc`; `TPRTranslateRequestPair` and `tprSignAnthropicMessagesBody` replace upstream's calls; `headerBody` from `reqbody.ForHeaders` replaces `bodyForUpstream` where settings are read (five places), never where the body is sent; `TPRShared` on the request log. Reply, only in `claude_executor_stream.go`: the same as for Codex, in the branch that forwards Claude's events to a Claude client. It does not start the reader when something there reads every delta: the thinking replay, a model normalizer, or since v8.2.0 `lineageObserver`, which hashes replies to clients without a session ID. |
 | `internal/runtime/executor/claude_executor_tokens.go` | One import. `reqbody.Track` twice, `headerBody` in two places, `TPRShared`. |
 | `internal/runtime/executor/claude_executor.go` | One import. `tprSignaturesSettled` guards the commentary and signature steps, `tprMessagesCheckingDuplicate` avoids a copy, `reqbody.EmptyTextMessages` replaces a `Get`. |
 | `internal/runtime/executor/claude_executor_cloaking.go` | One import. `reqbody.EachCacheControl` answers `forEachClaudeCacheControlPathDoc`, `reqbody.SystemMessages` in the title helper check, `reqbody.Distinct` and an early `confirmedClaudeCode` in the cache mode checks. |
 | `internal/runtime/executor/claude_executor_request.go`, `helps/claude_advisor_state.go`, `helps/claude_tool_property_names.go`, `helps/claude_web_search_results.go`, `helps/tool_call_ids.go` | One import and one line each: a `reqbody` function replaces `doc.Get("messages")` and returns nothing when no block concerns the step. |
 | `internal/runtime/executor/claude_signing.go` | One import. `parseString` finds the closing quote with `reqbody.StringEnd`. |
 | `internal/runtime/executor/helps/claude_credential_identity.go` | One import. `validateClaudeDocMetadataRoot` returns early when `reqbody.Sound`. |
-| `internal/runtime/executor/tpr_claude_request.go`, `helps/tpr_translate.go`, `internal/logging/tpr_shared_capture.go`, `internal/thinking/tpr_summary.go` and their tests, `sdk/api/handlers/tpr_settings_test.go` | New files. |
+| `internal/runtime/executor/tpr_claude_request.go`, `helps/tpr_translate.go`, `internal/logging/tpr_shared_capture.go`, `internal/thinking/tpr_summary.go` and their tests, `internal/runtime/executor/tpr_claude_lane_test.go`, `sdk/api/handlers/tpr_settings_test.go` | New files. |
 | `internal/util/tpr_nocopy_reviewed_test.go` | New file. Records the in-place byte writes in `tpr_ojson_body.go` and `tpr_claude_request.go` for upstream's `TestInPlaceByteWritesAreReviewed`. Update its counts when those writes change. |
 | `internal/thinking/summary.go` | `tprHasSummaryConfig` before the body is validated. |
 | `sdk/cliproxy/auth/conductor_stream.go` | One import. `wrapStreamResultWithCancelAndAuthResolver` turns direct delivery off when it rewrites model names. |
@@ -140,6 +140,8 @@ After a merge, check that these still hold:
 - Every stage between the executor and `ForwardStream` still only passes on
   `content_block_delta` and the `response.*.delta` events listed in `internal/tpr/stream/frame.go`.
   A new stage that reads or changes them must call `tprstream.FromContext(ctx).Off()`.
+- Nothing new in the executor's own stream loop reads every delta, or the condition before
+  `direct.Start` covers it. `TestTPRClaudeLaneKeepsContinuity` checks this for `lineageObserver`.
 - `TestTPRDetachedInputMatchesUpstream` passes. If a merge adds a request step that reads or
   changes Codex's `input`, add its item types to `tprItems` in that test first.
 - `TestTPRClaudeRequestIsUnchanged` passes. Claude's header code reads a stand-in without the text
