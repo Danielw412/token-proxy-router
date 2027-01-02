@@ -30,7 +30,7 @@ Test the packages you changed. Leave `go test ./...` to CI: it is slow and mostl
 
 ## Features
 
-- Register routes under `/v8/management/tpr` with `tpr.AddRoutes` from `init()`, and answer 503 until the feature has started. `/v0/management` is deprecated.
+- Register routes under `/v8/management/tpr` with `tpr.AddRoutes` from `init()`, and answer 503 until the feature has started. Upstream retired the built-in `/v0/management` routes in v8.2.0; only plugin routes remain there.
 - Keep state in the store or `home.DataDir()`, not `config.yaml`, and add it to backups with `tpr.AddSnapshot`.
 - Add a fixture in `panel/dev/`, and check the page against a real test server too.
 - Do not use wall-clock `time.Sleep` in expiry or ordering tests. It is flaky on Windows and in CI.
