@@ -477,9 +477,9 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
 		streamBody := threadBetas.StreamReader(decodedBody, nil)
 		// If the response target is Claude, directly forward complete SSE events without translation.
 		if responseFormat == to {
-			lane := tprstream.FromContext(ctx)                                 // TPR: plain deltas go straight to the client
-			direct := tprstream.NewReader(ctx, streamBody, tprstream.Messages) // TPR
-			if !replayScope.valid() && e.upstreamModelNormalizer == nil {      // TPR
+			lane := tprstream.FromContext(ctx)                                                      // TPR: plain deltas go straight to the client
+			direct := tprstream.NewReader(ctx, streamBody, tprstream.Messages)                      // TPR
+			if !replayScope.valid() && e.upstreamModelNormalizer == nil && lineageObserver == nil { // TPR: these three read every delta
 				direct.Start(nil, func(line []byte) { helps.AppendAPIResponseChunk(ctx, e.cfg, line) })
 			}
 			scanner := bufio.NewScanner(direct)
